@@ -190,22 +190,32 @@ function helperHarness() {
 (async () => {
   console.log('\n=== Plan B 第四批前端漸進切換 ===');
 
-  const baseCheckin = gitBase('checkin.html');
-  const baseCommon = gitBase('common.js');
-  const snapshots = [
-    ['checkin', baseCheckin, checkin, 'log_checkin_failure', 1],
-    ['checkin', baseCheckin, checkin, 'quick_check_in', 1],
-    ['checkin', baseCheckin, checkin, 'quick_check_out_after_clock_in_makeup', 1],
-    ['checkin', baseCheckin, checkin, 'submit_makeup_punch', 1],
-    ['common', baseCommon, common, 'get_my_makeup_requests', 2],
-    ['common', baseCommon, common, 'submit_makeup_punch', 1],
+  // 開關 off 時的舊路徑參數，以 8482b0d（第四批前的 main）抽出的正規化快照比對；
+  // 快照存在 fixtures，CI 淺 clone 拿不到舊 commit 也能跑。PLANB4_DUMP_BASELINE=1 可從 git 重新產生。
+  const fixturePath = path.join(__dirname, 'fixtures', 'planb4-legacy-punch-args.json');
+  const targets = [
+    ['checkin', checkin, 'log_checkin_failure', 1],
+    ['checkin', checkin, 'quick_check_in', 1],
+    ['checkin', checkin, 'quick_check_out_after_clock_in_makeup', 1],
+    ['checkin', checkin, 'submit_makeup_punch', 1],
+    ['common', common, 'get_my_makeup_requests', 2],
+    ['common', common, 'submit_makeup_punch', 1],
   ];
-  for (const [file, before, after, fn, count] of snapshots) {
-    const oldCalls = callsFor(before, 'sb.rpc', fn);
+  if (process.env.PLANB4_DUMP_BASELINE === '1') {
+    const bases = { checkin: gitBase('checkin.html'), common: gitBase('common.js') };
+    const dump = {};
+    for (const [file, , fn] of targets) dump[`${file}:${fn}`] = callsFor(bases[file], 'sb.rpc', fn).map(call => normalizeArgExpression(call[1]));
+    fs.mkdirSync(path.dirname(fixturePath), { recursive: true });
+    fs.writeFileSync(fixturePath, JSON.stringify(dump, null, 2) + String.fromCharCode(10));
+    console.log('baseline written', fixturePath);
+  }
+  const baseline = JSON.parse(fs.readFileSync(fixturePath, 'utf8'));
+  for (const [file, after, fn, count] of targets) {
+    const oldArgs = baseline[`${file}:${fn}`] || [];
     const newCalls = callsFor(after, 'callPunchRpcWithRollout', fn);
-    check(`${file} ${fn} 的 off legacy 參數保持基準快照`, oldCalls.length === count && newCalls.length === count
-      && oldCalls.every((call, index) => normalizeArgExpression(call[1]) === normalizeArgExpression(newCalls[index][1])),
-    `${oldCalls.length}/${newCalls.length}`);
+    check(`${file} ${fn} 的 off legacy 參數保持基準快照`, oldArgs.length === count && newCalls.length === count
+      && oldArgs.every((arg, index) => arg === normalizeArgExpression(newCalls[index][1])),
+    `${oldArgs.length}/${newCalls.length}`);
   }
 
   let h = helperHarness();

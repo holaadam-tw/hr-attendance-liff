@@ -1,0 +1,21 @@
+{
+  "checkin:log_checkin_failure": [
+    "{ p_line_user_id: liffProfile.userId, p_punch_type: punchType, p_stage: opts.stage || 'unknown', p_failure_code: String(opts.code || 'unknown'), p_outcome: opts.outcome || 'blocked', p_detail: Object.assign({ device: navigator.userAgent }, opts.detail || {}), p_company_id: window.currentCompanyId || null }"
+  ],
+  "checkin:quick_check_in": [
+    "payload"
+  ],
+  "checkin:quick_check_out_after_clock_in_makeup": [
+    "payload"
+  ],
+  "checkin:submit_makeup_punch": [
+    "{ p_line_user_id: liffProfile.userId, p_punch_date: nowParts.date, p_punch_type: rpcAction === 'check_out' ? 'clock_out' : 'clock_in', p_punch_time: nowParts.time, p_reason: reason, p_note: buildGpsReviewNote(rpcAction, loc, publicUrl, nowParts, options.reviewType || 'low_accuracy_gps', { minDistance }), // 跨公司員工必須指定公司（098） p_company_id: window.currentCompanyId || null }"
+  ],
+  "common:get_my_makeup_requests": [
+    "{ p_line_user_id: liffProfile.userId, p_limit: 50, p_company_id: window.currentCompanyId || null }",
+    "{ p_line_user_id: liffProfile.userId, p_limit: 10, p_company_id: window.currentCompanyId || null }"
+  ],
+  "common:submit_makeup_punch": [
+    "{ p_line_user_id: liffProfile.userId, p_punch_date: date, p_punch_type: type, p_punch_time: time, p_reason: reason, p_note: reasonText || null, // 跨公司員工必須指定公司，否則 RPC 只能用 line_user_id 猜（098） p_company_id: window.currentCompanyId || null }"
+  ]
+}
