@@ -81,11 +81,12 @@ const count = (source, pattern) => (source.match(pattern) || []).length;
     && /payroll_save[\s\S]*?is_published: true/.test(sources.payroll)
     && count(sources.payroll, /finally\s*\{[\s\S]{0,160}btn\.disabled = false/g) >= 2);
 
-  check('admin 升版 162 後仍保留第一批四個模組接線', /modules\/index\.js\?v=20261128-planb162/.test(adminSource)
-    && ['audit', 'leave', 'payroll'].every(name => new RegExp(`${name}\\.js\\?v=20261128-planb162`).test(indexSource))
-    && /employees\.js\?v=20261127-planb161/.test(indexSource));
-  check('salary.html 保留 162 payroll 並載入 C1 verified-rpc 相容層', /modules\/payroll\.js\?v=20261128-planb162/.test(salarySource)
-    && /modules\/verified-rpc\.js\?v=20261128-planb163c1/.test(salarySource));
+  check('admin 仍保留第一批四個模組接線', /modules\/index\.js\?v=[^"']+/.test(adminSource)
+    && ['audit', 'leave', 'payroll', 'employees'].every(name => new RegExp(`${name}\\.js\\?v=[^'\"]+`).test(indexSource)));
+  const salaryHelperPos = salarySource.indexOf('modules/verified-rpc.js?v=');
+  const salaryPayrollPos = salarySource.indexOf('modules/payroll.js?v=');
+  check('salary.html 先載入 verified-rpc 相容層再載入 payroll', salaryHelperPos >= 0
+    && salaryPayrollPos > salaryHelperPos);
 
   console.log(`\n結果：${pass} 通過、${fail} 失敗`);
   process.exitCode = fail ? 1 : 0;

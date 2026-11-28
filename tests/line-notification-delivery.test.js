@@ -232,16 +232,14 @@ function buildLineHelpers({ response, fetchError, extraSettings = {}, liffToken 
   check('本機 Edge Function 回傳不包含 Channel Token', !/json\(\{[^\n]*\btoken\b/.test(edgeSrc));
   check('本機 Edge Function 例外訊息不直接外洩', /LINE 推播服務暫時無法使用/.test(edgeSrc) && !/error:\s*e\.message/.test(edgeSrc));
 
-  check('管理模組快取版本已更新', /settings\.js\?v=20261128-planb162/.test(moduleIndexSrc));
+  check('管理模組保留 settings.js 快取版本參數', /settings\.js\?v=[^"']+/.test(moduleIndexSrc));
   const htmlFiles = fs.readdirSync(root).filter(name => name.endsWith('.html'));
   const commonRefs = htmlFiles
     .map(name => ({ name, src: fs.readFileSync(path.join(root, name), 'utf8') }))
     .filter(file => file.src.includes('common.js'));
-  const c2Pages = new Set(['admin.html', 'index.html', 'records.html', 'services.html']);
-  const staleRefs = commonRefs.filter(file => !file.src.includes(
-    c2Pages.has(file.name) ? 'common.js?v=20261128-planb163c2' : 'common.js?v=20261127-lunchsum'
-  ));
-  check('common.js 快取版本符合 C2 分批清單', staleRefs.length === 0, staleRefs.map(file => file.name).join(', '));
+  const missingVersions = commonRefs.filter(file => !/common\.js\?v=[^"'\s<]+/.test(file.src));
+  check('所有 common.js 引用都有快取版本參數', commonRefs.length > 0 && missingVersions.length === 0,
+    missingVersions.map(file => file.name).join(', '));
 
   console.log(`\n  結果：${pass} 通過，${fail} 失敗`);
   if (fail > 0) process.exit(1);

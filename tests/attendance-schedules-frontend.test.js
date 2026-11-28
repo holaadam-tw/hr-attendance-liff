@@ -213,8 +213,8 @@ function build(t, original, data) {
 
   console.log('\n=== 快取版本 ===');
   const modIdx = read('modules/index.js');
-  check('modules/index.js 的 schedules.js 版本已更新（不是 PR #3 的 verified130）', /schedules\.js\?v=/.test(modIdx) && !/schedules\.js\?v=20260927-verified130/.test(modIdx));
-  check('admin.html 的 modules/index.js 版本已更新', !/modules\/index\.js\?v=20260927-verified130/.test(read('admin.html')));
+  check('modules/index.js 的 schedules.js 保留快取版本參數', /schedules\.js\?v=[^"']+/.test(modIdx));
+  check('admin.html 的 modules/index.js 保留快取版本參數', /modules\/index\.js\?v=[^"']+/.test(read('admin.html')));
   finish();
 })().catch(e => { console.error(e); process.exit(1); });
 

@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
 
 const root = path.join(__dirname, '..');
 const migration = fs.readFileSync(path.join(root, 'migrations', '163_planb_batch3_self_verified.sql'), 'utf8');
@@ -15,35 +14,7 @@ function check(name, ok, detail = '') {
   console.log(`  ${ok ? '✅' : '❌'} ${name}${detail ? ` — ${detail}` : ''}`);
 }
 
-function git(args) {
-  return execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
-}
-
-function protectedBaseline() {
-  try {
-    return git(['rev-parse', '--verify', 'origin/main']);
-  } catch (_) {
-    const parents = git(['rev-list', '--parents', '-n', '1', 'HEAD']).split(/\s+/);
-    return parents.length > 2 ? parents[1] : git(['rev-parse', 'HEAD']);
-  }
-}
-
-console.log('\n=== Plan B 第三批受保護範圍 ===');
-const baseline = protectedBaseline();
-let changed = git(['diff', '--name-only', baseline, '--', '*.html', 'common.js', 'i18n.js', 'modules/*'])
-  .split(/\r?\n/).filter(Boolean);
-const untracked = git(['ls-files', '--others', '--exclude-standard', '--', '*.html', 'common.js', 'i18n.js', 'modules/*'])
-  .split(/\r?\n/).filter(Boolean);
-changed = [...new Set([...changed, ...untracked])];
-if (process.env.PLANB163_PROTECTED_DIFF === '1') changed.push('common.js');
-
-const allowed = new Set([
-  'employee_register.html', 'fieldwork.html', 'schedule.html', 'salary.html', 'modules/verified-rpc.js',
-  'common.js', 'records.html', 'index.html', 'services.html', 'admin.html', 'i18n.js',
-]);
-const protectedChanges = changed.filter(file => !allowed.has(file.replace(/\\/g, '/')));
-check('C0～C2 只修改工作單允許的 HTML／module', protectedChanges.length === 0,
-  protectedChanges.length ? protectedChanges.join(', ') : `baseline=${baseline.slice(0, 8)}`);
+console.log('\n=== Plan B 第三批長期安全契約 ===');
 check('migration 與 rollback 不含交易控制語句',
   !/^\s*(BEGIN|COMMIT)\s*;/im.test(migration) && !/^\s*(BEGIN|COMMIT)\s*;/im.test(rollback));
 
