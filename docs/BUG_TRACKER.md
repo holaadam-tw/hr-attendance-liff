@@ -5,6 +5,13 @@
 
 ---
 
+## 🔴 2026-11-28 乙案第三批 C3 快取與歷史測試整理（本機阻擋）
+
+- 已將依賴 `origin/main`／`HEAD` 差異、批次允許檔清單、產品檔數上限與固定快取字串的歷史測試，改為打卡直連、RPC 白名單／參數、載入順序、必要快取參數與延期補卡路徑等長期內容契約。
+- 新增集中契約：前端 29＋15 支受驗證 RPC 不得直接呼叫；`common.js` 與 `modules/verified-rpc.js` 的 `SELF_RPC_COMPANY_FNS` 必須彼此一致，且等於 handler 內需要 `p_company_id` 的本人 RPC 集合。
+- 原有 73 套測試均通過；新增契約揭露快取版號尚未全站一致：`admin.html`、`index.html`、`records.html`、`services.html` 仍為 C2，工作單既有 9 頁為 C3。因本工作單禁止再改產品檔，完整測試仍有 1 套失敗，狀態維持 BLOCKED。
+- QA 為 0 FAIL、1 個既有 RLS 靜態 WARN；未連正式庫、未 commit、未 push、未部署。完整證據與刪改清單見私有 `planB/batch3c3/REPORT.md`。
+
 ## 2026-11-28 乙案第三批：員工本人 RPC LINE 驗證（本機準備）
 
 - 狀態：後端與 C0＋C1＋C2 前端／測試已在本機工作區準備，尚未套用、部署、commit 或 push。

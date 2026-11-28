@@ -124,17 +124,15 @@ const existingLeave = (id, name) => ({
   check('管理端不再宣稱自動駁回或表單鎖定', !/自動駁回|表單直接鎖定/.test(adminSrc + leaveModuleSrc));
   check('既有設定鍵保留以相容公司資料', /saveSetting\('max_concurrent_leave'/.test(leaveModuleSrc));
   check('管理月曆只在實際人數大於門檻時警告', /const over = dayCount\[ds\] > maxC/.test(leaveModuleSrc) && /const over = cnt > maxC/.test(leaveModuleSrc));
-  check('管理模組快取版本已更新', /leave\.js\?v=20261128-planb162/.test(moduleIndexSrc));
+  check('管理模組保留 leave.js 快取版本參數', /leave\.js\?v=[^"']+/.test(moduleIndexSrc));
 
   const htmlFiles = fs.readdirSync(root).filter(name => name.endsWith('.html'));
   const commonRefs = htmlFiles
     .map(name => ({ name, src: fs.readFileSync(path.join(root, name), 'utf8') }))
     .filter(file => file.src.includes('common.js'));
-  const c2Pages = new Set(['admin.html', 'index.html', 'records.html', 'services.html']);
-  const staleRefs = commonRefs.filter(file => !file.src.includes(
-    c2Pages.has(file.name) ? 'common.js?v=20261128-planb163c2' : 'common.js?v=20261127-lunchsum'
-  ));
-  check('common.js 快取版本符合 C2 分批清單', staleRefs.length === 0, staleRefs.map(file => file.name).join(', '));
+  const missingVersions = commonRefs.filter(file => !/common\.js\?v=[^"'\s<]+/.test(file.src));
+  check('所有 common.js 引用都有快取版本參數', commonRefs.length > 0 && missingVersions.length === 0,
+    missingVersions.map(file => file.name).join(', '));
 
   console.log(`\n  結果：${pass} 通過，${fail} 失敗`);
   if (fail > 0) process.exit(1);

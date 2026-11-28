@@ -166,13 +166,6 @@ function makeHarness(source) {
   return { ctx, get, noticeWrites, redirects, confirms };
 }
 
-const gitOk = args => spawnSync('git', args, { cwd: root }).status === 0;
-const diffBase = gitOk(['rev-parse', '--verify', '--quiet', 'origin/main']) ? 'origin/main'
-  : (gitOk(['rev-parse', '--verify', '--quiet', 'HEAD^2']) ? 'HEAD^1' : 'HEAD');
-function unchangedFromBase(file) {
-  return spawnSync('git', ['diff', '--quiet', diffBase, '--', file], { cwd: root }).status === 0;
-}
-
 (async () => {
   console.log('\n=== Plan B 第二批 2c attendance_public LINE 驗證 ===');
   const handler = await import(pathToFileURL(handlerPath).href);
@@ -234,16 +227,6 @@ function unchangedFromBase(file) {
   const saveHarness = makeHarness(html);
   const saveResult = await saveHarness.ctx.callVerifiedRpc('create_shift_type', { p_company_id: 'x', p_name: '早班' });
   check('存檔路徑無 token 維持 confirm', saveHarness.confirms.length === 1 && saveResult.error?.code === 'unauthenticated', String(saveHarness.confirms.length));
-
-  for (const file of [
-    'checkin.html', 'kiosk.html', 'attendance_overview.html',
-    'modules/attendance-read-columns.js', 'modules/audit.js', 'modules/auth.js',
-    'modules/employee-read-columns.js', 'modules/employees.js', 'modules/index.js',
-    'modules/leave.js', 'modules/payroll.js', 'modules/schedules.js', 'modules/settings.js',
-    'modules/store.js', 'supabase/migrations',
-  ]) {
-    check(`受保護檔 ${file} 對 ${diffBase} 無差異`, unchangedFromBase(file));
-  }
 
   if (!mutation) {
     for (const kind of ['direct', 'no_loop']) {

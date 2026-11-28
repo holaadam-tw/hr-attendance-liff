@@ -45,7 +45,7 @@ check('新字串中越雙語都有', [
   'kioskLunchEntry', 'kioskLunchChange', 'kioskLunchDefaultRegularApplied',
   'kioskLunchDefaultVegetarianApplied', 'kioskLunchDefaultNoneApplied'
 ].every(k => (i18n.match(new RegExp(`${k}:`, 'g')) || []).length === 2));
-check('i18n 快取版本已更新', /i18n\.js\?v=20261127-defaultlunch/.test(page));
+check('i18n 保留快取版本參數', /i18n\.js\?v=[^"']+/.test(page));
 check('kiosk.html 不直接讀寫 lunch_orders', !/from\(['"]lunch_orders['"]\)/.test(page));
 check('固定便當、狀態與重選都走 verified action', grab(page, 'showResult').includes("callVerifiedAction('kiosk_lunch_default'")
   && grab(page, 'shouldPromptKioskLunch').includes("callVerifiedAction('kiosk_lunch_status'")

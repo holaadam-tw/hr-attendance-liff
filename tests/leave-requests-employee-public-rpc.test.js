@@ -175,13 +175,10 @@ function buildPublicContext(source = publicSrc) {
     const matches = [...read(name).matchAll(/common\.js\?v=([^"'\s<]+)/g)];
     return matches.map(match => ({ name, version: match[1] }));
   });
-  const c2Pages = new Set(['admin.html', 'index.html', 'records.html', 'services.html']);
-  const badCommonRefs = commonRefs.filter(ref => ref.version !== (
-    c2Pages.has(ref.name) ? '20261128-planb163c2' : '20261127-lunchsum'
-  ));
-  check('HTML 的 common.js 快取版本符合 C2 分批清單',
+  const badCommonRefs = commonRefs.filter(ref => !ref.version);
+  check('HTML 的 common.js 引用都有快取版本參數',
     commonRefs.length > 0 && badCommonRefs.length === 0,
-    badCommonRefs.map(ref => `${ref.name}:${ref.version}`).join(', '));
+    badCommonRefs.map(ref => ref.name).join(', '));
 
   console.log('\n=== 2. VM：checkLeaveAvailability 改前／改後行為 ===');
   const legacyRows = [

@@ -2,7 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
-const { spawnSync, execFileSync } = require('child_process');
+const { spawnSync } = require('child_process');
 const { pathToFileURL } = require('url');
 
 const root = path.join(__dirname, '..');
@@ -31,21 +31,6 @@ let failed = 0;
 function check(name, ok, detail = '') {
   if (ok) passed++; else failed++;
   console.log(`  ${ok ? '✅' : '❌'} ${name}${detail ? ` — ${detail}` : ''}`);
-}
-
-function gitOk(args) {
-  return spawnSync('git', args, { cwd: root }).status === 0;
-}
-const diffBase = gitOk(['rev-parse', '--verify', '--quiet', 'origin/main']) ? 'origin/main'
-  : (gitOk(['rev-parse', '--verify', '--quiet', 'HEAD^2']) ? 'HEAD^1' : 'HEAD');
-function gitText(args) {
-  return execFileSync('git', args, { cwd: root, encoding: 'utf8' });
-}
-function baseFile(file) {
-  return gitText(['show', `${diffBase}:${file}`]).replace(/\r\n/g, '\n');
-}
-function unchangedFromBase(file) {
-  return spawnSync('git', ['diff', '--quiet', diffBase, '--', file], { cwd: root }).status === 0;
 }
 
 function extractFunction(source, name) {
@@ -250,39 +235,17 @@ function makeCommonHarness(source = common, token = 'token-c2') {
     /set_my_preferred_language[\s\S]{0,500}autoRelogin:\s*true/.test(i18n),
   ].every(Boolean));
 
-  const baseCommon = baseFile('common.js');
-  for (const name of ['loadTodayPendingMakeups', 'submitMakeupPunch', 'loadMakeupHistory']) {
-    check(`第四批 ${name} 對 ${diffBase} 逐字不變`, extractFunction(common, name) === extractFunction(baseCommon, name));
-  }
-  for (const file of ['checkin.html', 'kiosk.html', 'attendance_overview.html', 'attendance_public.html', 'supabase', 'migrations']) {
-    check(`受保護檔 ${file} 對 ${diffBase} 無差異`, unchangedFromBase(file));
-  }
-  const protectedModules = ['attendance-read-columns.js', 'audit.js', 'auth.js', 'employee-read-columns.js', 'employees.js',
-    'index.js', 'leave.js', 'payroll.js', 'schedules.js', 'settings.js', 'store.js'];
-  for (const file of protectedModules) check(`受保護模組 modules/${file} 無差異`, unchangedFromBase(`modules/${file}`));
-
-  const adminDiffLines = gitText(['diff', '--unified=0', diffBase, '--', 'admin.html'])
-    .split(/\r?\n/).filter(line => /^[+-](?![+-])/.test(line));
-  // 對基準無差異（CI 淺 clone 只能比 HEAD、或本批已合併）時沒有可檢查的 diff；快取字串另由下方檢查保證
-  check('admin.html 2a 行為只變更 common/helper 快取字串', adminDiffLines.length === 0 || adminDiffLines.length === 4
-    && adminDiffLines.every(line => /(?:common\.js|modules\/verified-rpc\.js)\?v=/.test(line)));
-  const servicesDiffLines = gitText(['diff', '--unified=0', diffBase, '--', 'services.html'])
-    .split(/\r?\n/).filter(line => /^[+-](?![+-])/.test(line));
-  check('services.html 只變更 common/i18n 快取字串', servicesDiffLines.length === 0 || servicesDiffLines.length === 4
-    && servicesDiffLines.every(line => /(?:common|i18n)\.js\?v=/.test(line)));
-
-  const c2Cache = '20261128-planb163c2';
-  for (const source of [admin, index, records, services]) check(`C2 common 快取 ${c2Cache}`, source.includes(`common.js?v=${c2Cache}`));
-  for (const source of [index, records, services]) check(`C2 i18n 快取 ${c2Cache}`, source.includes(`i18n.js?v=${c2Cache}`));
-  check('admin helper 快取與 C2 同步', admin.includes(`modules/verified-rpc.js?v=${c2Cache}`));
-  const deferredCachePages = ['attendance_overview.html', 'booking_service_admin.html', 'checkin.html', 'fieldwork.html',
-    'loyalty_admin.html', 'platform.html', 'requests.html', 'salary.html', 'schedule.html'];
-  check('其餘 common 消費頁留待後續批次', deferredCachePages.every(file => read(file).includes('common.js?v=20261127-lunchsum')),
-    deferredCachePages.filter(file => !read(file).includes('common.js?v=20261127-lunchsum')).join(', '));
-
-  const changedProducts = gitText(['diff', '--name-only', diffBase, '--', '*.html', '*.js', 'modules/*.js'])
-    .split(/\r?\n/).filter(Boolean).filter(file => !file.startsWith('tests/'));
-  check('C2 產品檔未超過 8 個', changedProducts.length <= 8, `${changedProducts.length}: ${changedProducts.join(', ')}`);
+  const pendingMakeups = extractFunction(common, 'loadTodayPendingMakeups');
+  const submitMakeup = extractFunction(common, 'submitMakeupPunch');
+  const makeupHistory = extractFunction(common, 'loadMakeupHistory');
+  check('第四批前兩個本人補卡查詢保留直接 RPC、公司與各自筆數限制',
+    /sb\.rpc\(\s*['"]get_my_makeup_requests['"]/.test(pendingMakeups)
+      && /p_company_id\s*:/.test(pendingMakeups) && /p_limit\s*:\s*50/.test(pendingMakeups)
+      && /sb\.rpc\(\s*['"]get_my_makeup_requests['"]/.test(makeupHistory)
+      && /p_company_id\s*:/.test(makeupHistory) && /p_limit\s*:\s*10/.test(makeupHistory));
+  check('第四批前補打卡送出保留直接 RPC 與必要參數', /sb\.rpc\(\s*['"]submit_makeup_punch['"]/.test(submitMakeup)
+    && ['p_line_user_id', 'p_punch_date', 'p_punch_type', 'p_punch_time', 'p_reason', 'p_note', 'p_company_id']
+      .every(name => new RegExp(`\\b${name}\\s*:`).test(submitMakeup)));
 
   if (!mutation) {
     for (const kind of ['direct_rpc', 'deferred_rpc', 'relogin_read']) {

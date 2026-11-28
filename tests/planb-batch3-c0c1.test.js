@@ -9,6 +9,7 @@ const root = path.join(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const mutation = process.env.PLANB3C1_MUTATION || '';
 let helper = read('modules/verified-rpc.js');
+const common = read('common.js');
 const pages = {
   salary: read('salary.html'),
   schedule: read('schedule.html'),
@@ -91,13 +92,6 @@ function parseCalls(source, callee) {
   return calls;
 }
 
-const gitOk = args => spawnSync('git', args, { cwd: root }).status === 0;
-const diffBase = gitOk(['rev-parse', '--verify', '--quiet', 'origin/main']) ? 'origin/main'
-  : (gitOk(['rev-parse', '--verify', '--quiet', 'HEAD^2']) ? 'HEAD^1' : 'HEAD');
-function unchangedFromBase(file) {
-  return spawnSync('git', ['diff', '--quiet', diffBase, '--', file], { cwd: root }).status === 0;
-}
-
 (async () => {
   console.log('\n=== Plan B 第三批 C0＋C1 員工頁 LINE 驗證 ===');
   const handler = await import(pathToFileURL(path.join(root, 'supabase', 'functions', 'line-push', 'handler.ts')).href);
@@ -105,7 +99,10 @@ function unchangedFromBase(file) {
   const needsCompany = Object.keys(specs).filter(fn => specs[fn].signatures.some(item => Object.hasOwn(item.params, 'p_company_id'))).sort();
   const helperListMatch = helper.match(/SELF_RPC_COMPANY_FNS\s*=\s*new Set\(\[([\s\S]*?)\]\)/);
   const helperCompanyFns = [...(helperListMatch?.[1] || '').matchAll(/'([^']+)'/g)].map(item => item[1]).sort();
-  check('C0 需要公司的函式清單與 SELF_RPC_SPECS 自動一致', JSON.stringify(helperCompanyFns) === JSON.stringify(needsCompany), helperCompanyFns.join(', '));
+  const commonListMatch = common.match(/SELF_RPC_COMPANY_FNS\s*=\s*new Set\(\[([\s\S]*?)\]\)/);
+  const commonCompanyFns = [...(commonListMatch?.[1] || '').matchAll(/'([^']+)'/g)].map(item => item[1]).sort();
+  check('C0 兩份公司函式清單彼此一致且等於 SELF_RPC_SPECS', JSON.stringify(helperCompanyFns) === JSON.stringify(needsCompany)
+    && JSON.stringify(commonCompanyFns) === JSON.stringify(needsCompany), `helper=${helperCompanyFns.join(', ')}; common=${commonCompanyFns.join(', ')}`);
 
   const h = makeHelperHarness();
   for (const fn of Object.keys(specs)) {
@@ -172,11 +169,11 @@ function unchangedFromBase(file) {
   }
 
   for (const [name, source] of [['schedule', pages.schedule], ['fieldwork', pages.fieldwork]]) {
-    const commonPos = source.indexOf('common.js?v=20261127-lunchsum');
-    const helperPos = source.indexOf('modules/verified-rpc.js?v=20261128-planb163c1');
+    const commonPos = source.indexOf('common.js?v=');
+    const helperPos = source.indexOf('modules/verified-rpc.js?v=');
     check(`${name} 載入順序為 common.js → verified-rpc.js`, commonPos >= 0 && commonPos < helperPos);
   }
-  check('salary.html 使用 C1 helper cache 版本', pages.salary.includes('modules/verified-rpc.js?v=20261128-planb163c1'));
+  check('salary.html 載入帶版本參數的 verified-rpc helper', /modules\/verified-rpc\.js\?v=[^"']+/.test(pages.salary));
 
   check('註冊頁不直接呼叫 register_employee 或傳 p_line_user_id', !/sb\.rpc\(\s*['"]register_employee['"]/.test(pages.register)
     && !/p_line_user_id\s*:/.test(pages.register));
@@ -206,12 +203,6 @@ function unchangedFromBase(file) {
   await trackContext.fwFlushTrackpoints(true);
   check('fieldwork 下一輪成功後才清除 buffer', trackContext.fwTrackBuffer.length === 0 && trackContext.fwTrackCount === 1);
   check('fieldwork 呼叫未啟用 autoRelogin', !/callSelfRpc\(\s*['"]insert_fw_trackpoints['"][\s\S]{0,300}autoRelogin\s*:\s*true/.test(pages.fieldwork));
-
-  const protectedFiles = [
-    'checkin.html', 'kiosk.html', 'attendance_overview.html', 'attendance_public.html',
-    'supabase', 'migrations',
-  ];
-  for (const file of protectedFiles) check(`受保護檔 ${file} 對 ${diffBase} 無差異`, unchangedFromBase(file));
 
   if (!mutation) {
     for (const kind of ['direct_rpc', 'relogin_read']) {
