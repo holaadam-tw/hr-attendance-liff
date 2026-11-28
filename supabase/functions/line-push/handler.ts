@@ -64,6 +64,7 @@ export interface AdminRpcParamSpec {
   max?: number
   allowed?: readonly string[]
   allowEmpty?: boolean
+  selfiesUrl?: boolean
 }
 export interface AdminRpcSpec { params: Record<string, AdminRpcParamSpec> }
 export interface SelfRpcSpec { signatures: AdminRpcSpec[] }
@@ -163,7 +164,46 @@ export const SELF_RPC_SPECS: Record<string, SelfRpcSpec> = {
     p_reason: p('text', true, { maxLength: 2000, allowEmpty: true }),
     p_compensation_type: p('text', false, { maxLength: 40, allowed: ['pay', 'comp_leave'] }),
   })] },
+  quick_check_in: { signatures: [signature({
+    p_latitude: p('number', true, { min: -90, max: 90 }),
+    p_longitude: p('number', true, { min: -180, max: 180 }),
+    p_photo_url: p('text', true, { nullable: true, maxLength: 500, selfiesUrl: true }),
+    p_device_id: p('text', true, { nullable: true, maxLength: 500 }),
+    p_action: p('text', true, { maxLength: 20, allowed: ['check_in', 'check_out'] }),
+  })] },
+  quick_check_out_after_clock_in_makeup: { signatures: [signature({
+    p_latitude: p('number', true, { min: -90, max: 90 }),
+    p_longitude: p('number', true, { min: -180, max: 180 }),
+    p_photo_url: p('text', true, { nullable: true, maxLength: 500, selfiesUrl: true }),
+    p_device_id: p('text', true, { nullable: true, maxLength: 500 }),
+    p_action: p('text', true, { maxLength: 20, allowed: ['check_in', 'check_out'] }),
+  })] },
+  log_checkin_failure: { signatures: [signature({
+    p_punch_type: p('text', true, { maxLength: 20, allowed: ['check_in', 'check_out', 'clock_in', 'clock_out'] }),
+    p_stage: p('text', true, { maxLength: 40 }),
+    p_failure_code: p('text', true, { maxLength: 80 }),
+    p_outcome: p('text', true, { maxLength: 20, allowed: ['blocked', 'pending_review'] }),
+    p_detail: p('jsonb', true, { nullable: true, maxBytes: 16384 }),
+    p_company_id: p('uuid', true),
+  })] },
+  submit_makeup_punch: { signatures: [signature({
+    p_punch_date: p('date', true),
+    p_punch_type: p('text', true, { maxLength: 20, allowed: ['clock_in', 'clock_out', 'check_in', 'check_out'] }),
+    p_punch_time: p('time', true),
+    p_reason: p('text', true, { maxLength: 2000 }),
+    p_note: p('text', true, { nullable: true, maxLength: 8000 }),
+    p_company_id: p('uuid', true),
+  })] },
+  get_my_makeup_requests: { signatures: [signature({
+    p_limit: p('integer', true, { min: 1, max: 100 }),
+    p_company_id: p('uuid', true),
+  })] },
 }
+
+export const PUNCH_SELF_RPC_NAMES = [
+  'quick_check_in', 'quick_check_out_after_clock_in_makeup', 'log_checkin_failure',
+  'submit_makeup_punch', 'get_my_makeup_requests',
+] as const
 
 export function recipientKind(to: string): 'user' | 'group' | 'unknown' {
   if (/^U/.test(to)) return 'user'
@@ -197,6 +237,7 @@ const RPC_MIGRATION: Record<string, string> = {
   save_payroll_records_verified: '161', approve_leave_request_verified: '161',
   ...Object.fromEntries(Object.keys(ADMIN_RPC_SPECS).map((fn) => [`${fn}_verified`, '162'])),
   ...Object.fromEntries(Object.keys(SELF_RPC_SPECS).map((fn) => [`${fn}_verified`, '163'])),
+  ...Object.fromEntries(PUNCH_SELF_RPC_NAMES.map((fn) => [`${fn}_verified`, '164'])),
 }
 
 async function callRpc(deps: Deps, fn: string, args: Record<string, unknown>): Promise<{ ok: boolean; data: any; missing?: string }> {
@@ -490,7 +531,7 @@ export function isRealDate(v: unknown): v is string {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v
 }
 
-export function validateAdminRpcValue(value: unknown, spec: AdminRpcParamSpec): boolean {
+export function validateAdminRpcValue(value: unknown, spec: AdminRpcParamSpec, env?: Env): boolean {
   if (value == null) return spec.nullable === true || spec.required !== true
   switch (spec.type) {
     case 'uuid':
@@ -500,8 +541,15 @@ export function validateAdminRpcValue(value: unknown, spec: AdminRpcParamSpec): 
     case 'time':
       return typeof value === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,6})?)?$/.test(value)
     case 'text':
-      return typeof value === 'string' && value.length <= (spec.maxLength ?? 2000)
-        && (!spec.required || spec.allowEmpty || value.length > 0) && (!spec.allowed || spec.allowed.includes(value))
+      if (typeof value !== 'string' || value.length > (spec.maxLength ?? 2000)
+        || (spec.required && !spec.allowEmpty && value.length === 0)
+        || (spec.allowed && !spec.allowed.includes(value))) return false
+      if (spec.selfiesUrl) {
+        const supabaseUrl = env?.('SUPABASE_URL') || ''
+        const photoPrefix = `${supabaseUrl}/storage/v1/object/public/selfies/`
+        return !!supabaseUrl && value.startsWith(photoPrefix)
+      }
+      return true
     case 'integer':
       return Number.isInteger(value) && Number(value) >= (spec.min ?? -1000000000) && Number(value) <= (spec.max ?? 1000000000)
     case 'number':
@@ -587,7 +635,7 @@ async function handleVerifiedAction(body: any, deps: Deps): Promise<Response> {
           continue
         }
         const value = name === 'p_company_id' ? companyId : body.args[name]
-        if (!validateAdminRpcValue(value, paramSpec)) return false
+        if (!validateAdminRpcValue(value, paramSpec, deps.env)) return false
       }
       return true
     })

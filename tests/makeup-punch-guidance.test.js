@@ -185,7 +185,7 @@ const toastCode = grab(commonSrc, 'showToast');
 check('長訊息顯示時間延長到 6 秒', toastCode.includes('text.length > 32 ? 6000 : 3000')
   && toastCode.includes('displayMs - 500') && toastCode.includes('}, displayMs)'));
 check('共用提交函式在 RPC 前執行已知衝突檢查', commonSrc.indexOf('window.getMakeupPunchConflict')
-  < commonSrc.indexOf("sb.rpc('submit_makeup_punch'"));
+  < commonSrc.indexOf("callPunchRpcWithRollout('submit_makeup_punch'"));
 check('後端 checkout_before_checkin 保護仍存在', fs.readFileSync(path.join(root, 'migrations', '106_makeup_punch_time_sanity.sql'), 'utf8')
   .includes("'code', 'checkout_before_checkin'"));
 

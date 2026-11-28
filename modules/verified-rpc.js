@@ -1,6 +1,6 @@
 // Supabase-compatible adapters for LINE-verified RPCs.
 // callVerifiedRpc serves migration 162 admin RPCs and keeps its existing relogin behavior.
-// callSelfRpc serves migration 163 employee RPCs; reads do not relogin unless autoRelogin is true.
+// callSelfRpc serves employee RPCs from migrations 163/164; reads do not relogin unless autoRelogin is true.
 // The Edge Function, never the browser, supplies the verified LINE user ID.
 (function installVerifiedRpc(global) {
     // common.js 自 C2 起已內建同契約 adapter；同時載入時保留 common.js 的實作。
@@ -10,9 +10,12 @@
         'get_company_leave_overlap',
         'get_leave_history',
         'get_my_leave_requests',
+        'get_my_makeup_requests',
+        'log_checkin_failure',
         'register_employee',
         'set_my_preferred_language',
-        'submit_leave_request'
+        'submit_leave_request',
+        'submit_makeup_punch'
     ]);
     let selfLoginNoticeShown = false;
 

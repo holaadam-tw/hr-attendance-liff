@@ -238,12 +238,13 @@ function makeCommonHarness(source = common, token = 'token-c2') {
   const pendingMakeups = extractFunction(common, 'loadTodayPendingMakeups');
   const submitMakeup = extractFunction(common, 'submitMakeupPunch');
   const makeupHistory = extractFunction(common, 'loadMakeupHistory');
-  check('第四批前兩個本人補卡查詢保留直接 RPC、公司與各自筆數限制',
-    /sb\.rpc\(\s*['"]get_my_makeup_requests['"]/.test(pendingMakeups)
+  check('第四批兩個本人補卡查詢走 rollout helper、保留公司與各自筆數限制',
+    /callPunchRpcWithRollout\(\s*['"]get_my_makeup_requests['"]/.test(pendingMakeups)
       && /p_company_id\s*:/.test(pendingMakeups) && /p_limit\s*:\s*50/.test(pendingMakeups)
-      && /sb\.rpc\(\s*['"]get_my_makeup_requests['"]/.test(makeupHistory)
+      && /callPunchRpcWithRollout\(\s*['"]get_my_makeup_requests['"]/.test(makeupHistory)
       && /p_company_id\s*:/.test(makeupHistory) && /p_limit\s*:\s*10/.test(makeupHistory));
-  check('第四批前補打卡送出保留直接 RPC 與必要參數', /sb\.rpc\(\s*['"]submit_makeup_punch['"]/.test(submitMakeup)
+  check('第四批補打卡送出改走 rollout helper 並保留必要參數',
+    /callPunchRpcWithRollout\(\s*['"]submit_makeup_punch['"]/.test(submitMakeup)
     && ['p_line_user_id', 'p_punch_date', 'p_punch_type', 'p_punch_time', 'p_reason', 'p_note', 'p_company_id']
       .every(name => new RegExp(`\\b${name}\\s*:`).test(submitMakeup)));
 

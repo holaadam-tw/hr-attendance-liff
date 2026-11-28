@@ -5,6 +5,13 @@
 
 ---
 
+## 🟡 2026-11-28 乙案第四批打卡 RPC LINE 驗證（本機完成、未部署）
+
+- migration 164 新增 5 支只授 `service_role` 的直接委派 wrapper：`quick_check_in`、`quick_check_out_after_clock_in_makeup`、`log_checkin_failure`、`submit_makeup_punch`、`get_my_makeup_requests`；舊函式與 ACL 不變。
+- `line-push/self_rpc` 的嚴格白名單已納入這 5 支，LINE ID 只由 LIFF token 驗證結果注入；照片只接受本專案 `selfies` 公開網址，座標、型別、長度與公司參數均先驗證。
+- 前端七個呼叫點改由公司設定 `punch_verified_rollout` 控制，缺值／錯值預設 `off`，支援 `pilot` 員工 UUID 名單與 `on`。只有 `unauthenticated`、`network_error`、`service_unavailable`、`db_not_migrated` 可退回舊路徑一次；DB 成功、業務拒絕、`rpc_failed` 與未知結果均不重送。
+- 本機 `npm.cmd test` 80 套件全過；QA `0 FAIL / 1 WARN`，第 8 項仍是既有 97 條寬鬆政策與 `field_work_trips` 基線，沒有新增。尚未做真人 LINE 手機試打、正式 migration／Edge／前端部署或 ACL 撤銷；狀態維持「本機準備完成、未部署」。
+
 ## 🔴 2026-11-28 乙案第三批 C3 快取與歷史測試整理（本機阻擋）
 
 - 已將依賴 `origin/main`／`HEAD` 差異、批次允許檔清單、產品檔數上限與固定快取字串的歷史測試，改為打卡直連、RPC 白名單／參數、載入順序、必要快取參數與延期補卡路徑等長期內容契約。
