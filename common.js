@@ -607,6 +607,8 @@ function updateUserInfo(data) {
 
 // ===== 系統設定（含快取） =====
 let _settingsCache = null; // { key: value, ... }
+const PUNCH_VERIFIED_ROLLOUT_KEY = 'punch_verified_rollout';
+const PUNCH_VERIFIED_ROLLOUT_DEFAULT = Object.freeze({ mode: 'off', pilot_employee_ids: [] });
 
 // 前端不保存秘密設定（126／127）：LINE Channel token 只在伺服器端使用。
 // 127 套用前 DB 仍讀得到這列 → 讀到就丟掉，不放進記憶體或 sessionStorage。
@@ -635,18 +637,19 @@ async function loadSettings(forceRefresh) {
             if (cached) {
                 try {
                     _settingsCache = stripSecretSettings(JSON.parse(cached));
+                    // 打卡 rollout 必須每次按公司讀最新值，不能沿用跨頁 session 快取。
+                    delete _settingsCache[PUNCH_VERIFIED_ROLLOUT_KEY];
                     officeLocations = _settingsCache['office_locations'] || [];
                 } catch(e) { sessionStorage.removeItem('system_settings_cache'); }
-                // 即使有快取，也要從 DB 讀取最新的 feature_visibility
+                // 即使有快取，也要從 DB 讀取最新的功能顯示與打卡 rollout。
                 if (_loadCompanyId) {
                     try {
-                        const { data: fvData } = await sb.from('system_settings')
-                            .select('value')
+                        const { data: freshSettings } = await sb.from('system_settings')
+                            .select('key, value')
                             .eq('company_id', _loadCompanyId)
-                            .eq('key', 'feature_visibility')
-                            .maybeSingle();
-                        if (fvData) _settingsCache['feature_visibility'] = fvData.value;
-                    } catch(e) { console.error('讀取 feature_visibility 失敗:', e); }
+                            .in('key', ['feature_visibility', PUNCH_VERIFIED_ROLLOUT_KEY]);
+                        (freshSettings || []).forEach(row => { _settingsCache[row.key] = row.value; });
+                    } catch(e) { console.error('讀取即時設定失敗:', e); }
                 }
                 return;
             }
@@ -667,6 +670,7 @@ async function loadSettings(forceRefresh) {
             try {
                 const cacheToStore = { ..._settingsCache };
                 delete cacheToStore['feature_visibility'];
+                delete cacheToStore[PUNCH_VERIFIED_ROLLOUT_KEY];
                 sessionStorage.setItem('system_settings_cache', JSON.stringify(cacheToStore));
             } catch(e) { console.error('寫入 sessionStorage 快取失敗:', e); }
         }
@@ -685,6 +689,39 @@ function invalidateSettingsCache() {
 function getCachedSetting(key) {
     return _settingsCache ? _settingsCache[key] : null;
 }
+
+function normalizePunchVerifiedRollout(value) {
+    let parsed = value;
+    if (typeof parsed === 'string') {
+        try { parsed = JSON.parse(parsed); } catch (_) { return { ...PUNCH_VERIFIED_ROLLOUT_DEFAULT }; }
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return { ...PUNCH_VERIFIED_ROLLOUT_DEFAULT };
+    }
+    const mode = ['off', 'pilot', 'on'].includes(parsed.mode) ? parsed.mode : 'off';
+    const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const pilotIds = Array.isArray(parsed.pilot_employee_ids)
+        ? [...new Set(parsed.pilot_employee_ids.filter(id => typeof id === 'string' && uuidRe.test(id)))]
+        : [];
+    return { mode, pilot_employee_ids: pilotIds };
+}
+
+function getPunchVerifiedRollout() {
+    return normalizePunchVerifiedRollout(getCachedSetting(PUNCH_VERIFIED_ROLLOUT_KEY));
+}
+
+function shouldUsePunchVerified(employeeId) {
+    const rollout = getPunchVerifiedRollout();
+    const id = employeeId || window.currentEmployee?.id || currentEmployee?.id || null;
+    if (rollout.mode === 'on') return !!id;
+    return rollout.mode === 'pilot' && !!id && rollout.pilot_employee_ids.includes(id);
+}
+
+window.PUNCH_VERIFIED_ROLLOUT_KEY = PUNCH_VERIFIED_ROLLOUT_KEY;
+window.PUNCH_VERIFIED_ROLLOUT_DEFAULT = PUNCH_VERIFIED_ROLLOUT_DEFAULT;
+window.normalizePunchVerifiedRollout = normalizePunchVerifiedRollout;
+window.getPunchVerifiedRollout = getPunchVerifiedRollout;
+window.shouldUsePunchVerified = shouldUsePunchVerified;
 
 // 統一儲存 system_settings（126 起經 line-push Edge Function 驗 LIFF 身分 → admin_save_setting；
 // 127 起前端不能直接寫表）。失敗會 throw（以前寫入被擋也會顯示「已儲存」），呼叫端要 try/catch 顯示錯誤。
@@ -1015,11 +1052,11 @@ async function loadTodayPendingMakeups(today) {
     if (!liffProfile?.userId || !today) return todayPendingMakeups;
 
     try {
-        const { data, error } = await sb.rpc('get_my_makeup_requests', {
+        const { data, error } = await callPunchRpcWithRollout('get_my_makeup_requests', {
             p_line_user_id: liffProfile.userId,
             p_limit: 50,
             p_company_id: window.currentCompanyId || null
-        });
+        }, { employeeId: currentEmployee?.id });
 
         if (error) throw error;
 
@@ -1623,7 +1660,7 @@ async function submitMakeupPunch() {
 
     try {
         // 使用 SECURITY DEFINER RPC 繞過 RLS（047 SQL）
-        const { data: rpcResult, error: rpcError } = await sb.rpc('submit_makeup_punch', {
+        const { data: rpcResult, error: rpcError } = await callPunchRpcWithRollout('submit_makeup_punch', {
             p_line_user_id: liffProfile.userId,
             p_punch_date: date,
             p_punch_type: type,
@@ -1632,7 +1669,7 @@ async function submitMakeupPunch() {
             p_note: reasonText || null,
             // 跨公司員工必須指定公司，否則 RPC 只能用 line_user_id 猜（098）
             p_company_id: window.currentCompanyId || null
-        });
+        }, { employeeId: currentEmployee.id, punchType: type });
 
         if (rpcError) throw rpcError;
         if (rpcResult && !rpcResult.success) throw new Error(rpcResult.error);
@@ -1660,11 +1697,11 @@ async function loadMakeupHistory() {
 
     try {
         // 使用 RPC 繞過 RLS
-        const { data } = await sb.rpc('get_my_makeup_requests', {
+        const { data } = await callPunchRpcWithRollout('get_my_makeup_requests', {
             p_line_user_id: liffProfile.userId,
             p_limit: 10,
             p_company_id: window.currentCompanyId || null
-        });
+        }, { employeeId: currentEmployee.id });
         
         const requests = Array.isArray(data) ? data : [];
         if (typeof window.onMakeupHistoryLoaded === 'function') {
@@ -2010,9 +2047,12 @@ async function callVerifiedAction(action, payload) {
         'get_company_leave_overlap',
         'get_leave_history',
         'get_my_leave_requests',
+        'get_my_makeup_requests',
+        'log_checkin_failure',
         'register_employee',
         'set_my_preferred_language',
-        'submit_leave_request'
+        'submit_leave_request',
+        'submit_makeup_punch'
     ]);
     let selfLoginNoticeShown = false;
 
@@ -2133,6 +2173,59 @@ async function callVerifiedAction(action, payload) {
         }
     };
 })(window);
+
+// 打卡 RPC 的漸進切換層。設定預設 off；試點期間只有明確的傳輸／部署前錯誤
+// 才會退回既有路徑，而且同一次呼叫最多退回一次。
+const PUNCH_VERIFIED_FALLBACK_CODES = new Set([
+    'unauthenticated', 'network_error', 'service_unavailable', 'db_not_migrated'
+]);
+
+function recordPunchVerifiedFallback(fn, code, legacyArgs, options) {
+    if (fn === 'log_checkin_failure' || !liffProfile?.userId) return;
+    const rollout = getPunchVerifiedRollout();
+    const punchType = options?.punchType || legacyArgs?.p_action || legacyArgs?.p_punch_type || null;
+    const failureCode = `verified_fallback_${fn}_${code}`.slice(0, 80);
+    Promise.resolve(sb.rpc('log_checkin_failure', {
+        p_line_user_id: liffProfile.userId,
+        p_punch_type: punchType,
+        p_stage: 'verified_fallback',
+        p_failure_code: failureCode,
+        p_outcome: 'blocked',
+        p_detail: {
+            function: fn,
+            verified_error_code: code,
+            rollout_mode: rollout.mode,
+            fallback_attempt: 1
+        },
+        p_company_id: window.currentCompanyId || null
+    })).catch(error => console.warn('打卡切換記錄未寫入（不影響原流程）:', error));
+}
+
+async function callPunchRpcWithRollout(fn, legacyArgs, options = {}) {
+    const legacyCall = () => sb.rpc(fn, legacyArgs);
+    const verifiedEnabled = shouldUsePunchVerified(options.employeeId);
+    if (!verifiedEnabled) return legacyCall();
+
+    const safeArgs = { ...legacyArgs };
+    delete safeArgs.p_line_user_id;
+    if (fn === 'log_checkin_failure') {
+        // 與舊函式在資料庫端截斷的長度一致（left 40／80），避免新路徑因白名單長度上限而漏記失敗
+        if (typeof safeArgs.p_failure_code === 'string') safeArgs.p_failure_code = safeArgs.p_failure_code.slice(0, 80);
+        if (typeof safeArgs.p_stage === 'string') safeArgs.p_stage = safeArgs.p_stage.slice(0, 40);
+    }
+    const verified = await window.callSelfRpc(fn, safeArgs, { autoRelogin: false });
+    if (!verified?.error) return verified;
+
+    const code = verified.error.code || 'verified_rpc_failed';
+    if (!PUNCH_VERIFIED_FALLBACK_CODES.has(code)) return verified;
+
+    window.__punchVerifiedFallbackCount = (window.__punchVerifiedFallbackCount || 0) + 1;
+    recordPunchVerifiedFallback(fn, code, legacyArgs, options);
+    return legacyCall();
+}
+
+window.PUNCH_VERIFIED_FALLBACK_CODES = PUNCH_VERIFIED_FALLBACK_CODES;
+window.callPunchRpcWithRollout = callPunchRpcWithRollout;
 
 // 管理員儲存 LINE 設定：token 只送到 Edge Function（驗 LIFF 身分後寫 DB），前端之後也讀不回來
 // channelToken 留空 = 沿用目前的 token（只改群組 ID）

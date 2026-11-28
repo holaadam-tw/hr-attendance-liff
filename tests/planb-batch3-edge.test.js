@@ -110,7 +110,8 @@ function sample(name, spec) {
   console.log('\n=== Plan B 第三批 line-push self_rpc ===');
   const handler = await import(pathToFileURL(path.join(root, 'supabase', 'functions', 'line-push', 'handler.ts')).href);
   const parsed = sqlSignatures(migration);
-  const names = Object.keys(handler.SELF_RPC_SPECS);
+  const batch4Names = new Set(handler.PUNCH_SELF_RPC_NAMES || []);
+  const names = Object.keys(handler.SELF_RPC_SPECS).filter(name => !batch4Names.has(name));
   check('Edge 白名單恰為 15 個函式名稱', names.length === 15, String(names.length));
   check('migration 共有 17 支 overload wrapper', Object.values(parsed).reduce((sum, list) => sum + list.length, 0) === 17);
   check('migration 與 Edge 函式名稱完全一致', JSON.stringify(Object.keys(parsed).sort()) === JSON.stringify([...names].sort()));
@@ -138,7 +139,7 @@ function sample(name, spec) {
   }
 
   for (const [label, payload] of [
-    ['未知 fn', { fn: 'quick_check_in', args: {} }],
+    ['未知 fn', { fn: 'not_allowed_rpc', args: {} }],
     ['原型鏈 fn __proto__', { fn: '__proto__', args: {} }],
     ['原型鏈 fn constructor', { fn: 'constructor', args: {} }],
     ['原型鏈 fn toString', { fn: 'toString', args: {} }],
