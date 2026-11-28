@@ -7,7 +7,7 @@ const { spawnSync } = require('child_process');
 const root = path.join(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const mutation = process.env.PLANB164_FRONTEND_MUTATION || '';
-let common = read('common.js');
+let common = read('common.js').replace(/\r\n/g, '\n'); // Windows 工作區是 CRLF，下方突變字串用 LF
 const checkin = read('checkin.html');
 
 if (mutation === 'default_on') {

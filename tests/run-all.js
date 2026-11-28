@@ -95,6 +95,7 @@ const SUITES = [
   { name: 'Plan B Batch 4 line-push 打卡 self_rpc（164）', file: 'planb-batch4-edge.test.js' },
   { name: 'Plan B Batch 4 打卡漸進切換與 fallback', file: 'planb-batch4-frontend.test.js' },
   { name: 'Plan B 長期內容與快取一致性契約', file: 'planb-long-lived-contracts.test.js' },
+  { name: '165 打卡試點開關只限管理員（PGlite）', file: 'punch-rollout-admin-only.pglite.test.js' },
 ];
 
 const results = [];

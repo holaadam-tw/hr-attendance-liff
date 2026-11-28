@@ -9,7 +9,7 @@ const mutation = process.env.PLANB_LONG_LIVED_MUTATION || '';
 const only = process.env.PLANB_LONG_LIVED_ONLY || '';
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 
-let common = read('common.js');
+let common = read('common.js').replace(/\r\n/g, '\n'); // Windows 工作區是 CRLF，下方突變字串用 LF
 let helper = read('modules/verified-rpc.js');
 const htmlFiles = fs.readdirSync(root).filter(file => file.endsWith('.html')).sort();
 const sources = new Map(htmlFiles.map(file => [file, read(file)]));
