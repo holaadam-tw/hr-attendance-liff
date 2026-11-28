@@ -2208,6 +2208,11 @@ async function callPunchRpcWithRollout(fn, legacyArgs, options = {}) {
 
     const safeArgs = { ...legacyArgs };
     delete safeArgs.p_line_user_id;
+    if (fn === 'log_checkin_failure') {
+        // 與舊函式在資料庫端截斷的長度一致（left 40／80），避免新路徑因白名單長度上限而漏記失敗
+        if (typeof safeArgs.p_failure_code === 'string') safeArgs.p_failure_code = safeArgs.p_failure_code.slice(0, 80);
+        if (typeof safeArgs.p_stage === 'string') safeArgs.p_stage = safeArgs.p_stage.slice(0, 40);
+    }
     const verified = await window.callSelfRpc(fn, safeArgs, { autoRelogin: false });
     if (!verified?.error) return verified;
 
