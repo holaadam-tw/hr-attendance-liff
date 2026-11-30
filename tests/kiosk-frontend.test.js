@@ -134,7 +134,15 @@ function makeEnv({ token = 'liff-at', reply, inClient = true } = {}) {
   t = makeEnv({ reply: () => ({ status: 400, body: { ok: false, status: 400, code: 'failed', error: '今日已完成上班打卡' } }) });
   vm.runInContext(`currentEmployee = { employee_id: 'e3', employee_number: 'E03' }`, t.ctx);
   await t.ctx.doCheckin('check_in');
-  check('打卡被拒：顯示伺服器訊息', t.errors[0] === '今日已完成上班打卡' && t.results.length === 0, t.errors.join());
+  check('打卡被拒（已打過卡）：顯示伺服器原因並說明先前已成功', /今日已完成上班打卡/.test(t.errors[0] || '') && /已經成功/.test(t.errors[0] || '') && t.results.length === 0, t.errors.join());
+  t = makeEnv({ reply: () => ({ status: 200, body: { ok: true, status: 200, result: { success: false, error: '今日已完成上班打卡' } } }) });
+  vm.runInContext(`currentEmployee = { employee_id: 'e3', employee_number: 'E03' }`, t.ctx);
+  await t.ctx.doCheckin('check_in');
+  check('伺服器回 success:false（今日已完成）：不再只顯示「打卡失敗」', /今日已完成上班打卡/.test(t.errors[0] || '') && t.errors[0] !== '打卡失敗', t.errors.join());
+  t = makeEnv({ reply: () => ({ status: 200, body: { ok: true, status: 200, result: { success: false, error: '找不到員工資料' } } }) });
+  vm.runInContext(`currentEmployee = { employee_id: 'e3', employee_number: 'E03' }`, t.ctx);
+  await t.ctx.doCheckin('check_in');
+  check('伺服器回 success:false（其他原因）：顯示原因', t.errors[0] === '找不到員工資料', t.errors.join());
   check('打卡結束後解除忙碌狀態', vm.runInContext('isPunching', t.ctx) === false);
 
   console.log(`\n結果：${pass} 通過、${fail} 失敗`);
