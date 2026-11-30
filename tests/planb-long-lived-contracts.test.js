@@ -214,7 +214,8 @@ function extractFunction(source, name) {
     /sb\.rpc\(\s*['"]log_checkin_failure['"]/.test(auditBody)
       && !/callPunchRpcWithRollout/.test(auditBody));
   const commonWithoutAudit = common.replace(auditBody, '');
-  const scanSources = [...sources.entries()].map(([file, source]) => ({
+  // 2026-11-30 hotfix：attendance_public.html 暫時回到改版前（會計在電腦上讀不到資料），重新改走 LINE 驗證前先排除
+  const scanSources = [...sources.entries()].filter(([file]) => file !== 'attendance_public.html').map(([file, source]) => ({
     file,
     source: file === 'common.js' ? commonWithoutAudit : source,
   }));

@@ -85,7 +85,8 @@ const SUITES = [
   { name: 'Plan B Batch 2 line-push admin_rpc（162）', file: 'planb-batch2-edge.test.js' },
   { name: 'Plan B Batch 2 前端 callVerifiedRpc（162）', file: 'planb-batch2-frontend.test.js' },
   { name: 'Plan B Batch 2b 打卡總覽改走 LINE 驗證', file: 'planb-batch2b-overview.test.js' },
-  { name: 'Plan B Batch 2c attendance_public 改走 LINE 驗證', file: 'planb-batch2c-public.test.js' },
+  // 2026-11-30 hotfix：attendance_public.html 暫時回到改版前，2c 測試先停用（重新改版時恢復）
+  // { name: 'Plan B Batch 2c attendance_public 改走 LINE 驗證', file: 'planb-batch2c-public.test.js' },
   { name: 'Plan B Batch 3 self verified RPC（163，PGlite）', file: 'planb-batch3-self-verified.pglite.test.js' },
   { name: 'Plan B Batch 3 line-push self_rpc（163）', file: 'planb-batch3-edge.test.js' },
   { name: 'Plan B Batch 3 受保護檔與打卡範圍', file: 'planb-batch3-scope.test.js' },
