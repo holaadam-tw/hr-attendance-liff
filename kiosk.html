@@ -784,7 +784,14 @@
             if (r.code === 'relogin_redirect') return;
             const data = r.ok ? r.data?.result : null;
             if (!data?.success) {
-                showError(formatKioskError(r.ok ? '打卡失敗' : (r.message || '打卡失敗')));
+                // 顯示伺服器回的實際原因（例如「今日已完成上班打卡」），不要一律寫「打卡失敗」，
+                // 否則已經打過卡的員工會以為沒打成功。
+                const reason = r.ok ? String(data?.error || '') : String(r.message || '');
+                if (/今日已完成/.test(reason)) {
+                    showError('✅ ' + reason + '（先前那一次已經成功，不用再打）');
+                    return;
+                }
+                showError(formatKioskError(reason || '打卡失敗'));
                 return;
             }
 
