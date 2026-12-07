@@ -1,27 +1,71 @@
 # RunPiston Bug 追蹤 & 測試清單
 
-> 更新日期：2026-11-28
+> 更新日期：2026-12-07
 > 每次修改後更新此檔案
 
 ---
 
-## 🟡 2026-11-28 乙案第四批打卡 RPC LINE 驗證（本機完成、未部署）
+## 📌 2026-12-07 狀態總覽（11/27～11/30 上線內容與待辦）
+
+### 已上線（PR 已合併 main，對應 migration 已套用、Edge／前端已部署）
+
+| PR | 合併 | 內容 |
+|----|------|------|
+| #23 | 52049d0（11/27） | 公務機員工固定便當＋打卡後便當彈窗防跳過＋🍱 按鈕移位（156） |
+| #24 | 3923dfd（11/27） | 打卡照片儲存權限收斂（157） |
+| #25 | 63accbf（11/27） | 後台員工資料讀取改為明確欄位清單（欄位權限收斂前置） |
+| #26／#27／#29 | 11/27 | 文件：上線狀態、CLAUDE.md 測試套件與 allowlist、Git 流程改「功能分支 → PR → 授權合併」 |
+| #28 | af90f7f（11/27） | 便當頁統計只算本公司（`loadLunchSummary` 公司隔離） |
+| #30 | 300e911（11/27） | 正式站移除 `checkin-debug.html`，診斷改用打卡頁內建環境檢查 |
+| #31 | 6d80f68（11/27） | 後台員工聯絡等欄位改經 LINE 驗證取得（159） |
+| #32 | 22799fb（11/27） | 出勤報表匯出改為明確欄位清單（欄位權限收斂前置） |
+| #33 | c33c31b（11/27） | 乙案第一批：薪資讀寫與請假核准改走 LINE 驗證（161） |
+| #34 | ffc396e（11/28） | 乙案第二批 2a：後台管理功能改走 LINE 驗證（162，`admin_rpc`） |
+| #35 | a23b602（11/28） | 乙案 2b：打卡總覽（管理後台）改走 LINE 驗證 |
+| #36 | 9b17e6b（11/28） | 乙案 2c：打卡總覽（會計查看）改走 LINE 驗證——**已於 11/30 以 #43 退回** |
+| #37 | 03feec6（11/28） | 乙案第三批後端：員工本人功能改走 LINE 驗證（163，`self_rpc`） |
+| #38 | 6dd9c73（11/28） | 乙案第三批 C0＋C1：班表、薪資、外勤、註冊 |
+| #39 | aed4a19（11/28） | 乙案第三批 C2：`common.js` 主段（請假、加班、出勤紀錄、假日） |
+| #40 | 8482b0d（11/28） | 乙案第三批 C3：全站快取版本統一＋歷史測試改為長期條件 |
+| #41 | 9d9d100（11/28） | 乙案第四批：打卡改走 LINE 驗證的試點開關（164，**預設 off，尚未開試點**） |
+| #42 | 6c9e1c4（11/28） | 打卡試點開關只限管理員修改＋格式／名單檢查（165） |
+| #43 | 82e5469（11/30） | hotfix：打卡總覽（會計查看）退回 2c 改版前——會計用電腦查看、不登入 LINE |
+| #44 | 95be5cc（11/30） | 公務機打卡被拒時顯示伺服器實際原因（已打過卡會說明先前已成功） |
+
+- 乙案目前進度：第一～三批（161／162／163）與 2a、2b、C0～C3 均已上線；舊版函式權限**尚未撤除**（依設計須全部切換並觀察後另行授權）。
+- 打卡相關（第四批）：後端與前端開關已上線，但開關全公司仍為 `off`，打卡行為與改版前相同。
+- 已有每日自動檢查（打卡、照片、後台、員工頁），每段權限調整前後均須全數通過才往下。
+
+### 待辦（未上線，皆需業主授權）
+
+- [ ] 欄位讀取權限收斂 158、159b、160：已準備、已演練，待授權套用（前置 #25／#31／#32 已上線）。
+- [ ] 打卡改走 LINE 驗證：重新排定試點日期（先少數員工 `pilot`，真人手機上／下班＋補卡驗證，觀察零退回後再評估 `on`）。
+- [ ] 便當訂單寫入改走 LINE 驗證：準備中。
+- [ ] 換班申請讀取改走伺服器端函式，之後再收斂該表讀取權限。
+- [ ] 全部切換並觀察至少一個工作天後，另行授權撤除舊版函式權限。
+- [ ] 公務機固定便當：現場確認 🍱 按鈕位置與固定便當實際寫入（見下方 156 節）。
+
+## 🟢 2026-11-28 乙案第四批打卡 RPC LINE 驗證（**已上線：164 已套用、PR #41 合併 9d9d100；開關預設 off，尚未開試點**）
+
+- **2026-12-07 更新：** 164、165（試點開關只限管理員修改，PR #42）均已上線；所有公司開關維持 `off`，試點待重新排期。以下為當時準備紀錄。
 
 - migration 164 新增 5 支只授 `service_role` 的直接委派 wrapper：`quick_check_in`、`quick_check_out_after_clock_in_makeup`、`log_checkin_failure`、`submit_makeup_punch`、`get_my_makeup_requests`；舊函式與 ACL 不變。
 - `line-push/self_rpc` 的嚴格白名單已納入這 5 支，LINE ID 只由 LIFF token 驗證結果注入；照片只接受本專案 `selfies` 公開網址，座標、型別、長度與公司參數均先驗證。
 - 前端七個呼叫點改由公司設定 `punch_verified_rollout` 控制，缺值／錯值預設 `off`，支援 `pilot` 員工 UUID 名單與 `on`。只有 `unauthenticated`、`network_error`、`service_unavailable`、`db_not_migrated` 可退回舊路徑一次；DB 成功、業務拒絕、`rpc_failed` 與未知結果均不重送。
 - 本機 `npm.cmd test` 80 套件全過；QA `0 FAIL / 1 WARN`，第 8 項仍是既有 97 條寬鬆政策與 `field_work_trips` 基線，沒有新增。尚未做真人 LINE 手機試打、正式 migration／Edge／前端部署或 ACL 撤銷；狀態維持「本機準備完成、未部署」。
 
-## 🔴 2026-11-28 乙案第三批 C3 快取與歷史測試整理（本機阻擋）
+## 🟢 2026-11-28 乙案第三批 C3 快取與歷史測試整理（**已解除阻擋並上線：PR #40 合併 8482b0d**）
+
+- **2026-12-07 更新：** 全站 `common.js`／`verified-rpc.js` 快取版本已於 PR #40 統一，下列「BLOCKED」為當時狀態，已不適用。
 
 - 已將依賴 `origin/main`／`HEAD` 差異、批次允許檔清單、產品檔數上限與固定快取字串的歷史測試，改為打卡直連、RPC 白名單／參數、載入順序、必要快取參數與延期補卡路徑等長期內容契約。
 - 新增集中契約：前端 29＋15 支受驗證 RPC 不得直接呼叫；`common.js` 與 `modules/verified-rpc.js` 的 `SELF_RPC_COMPANY_FNS` 必須彼此一致，且等於 handler 內需要 `p_company_id` 的本人 RPC 集合。
 - 原有 73 套測試均通過；新增契約揭露快取版號尚未全站一致：`admin.html`、`index.html`、`records.html`、`services.html` 仍為 C2，工作單既有 9 頁為 C3。因本工作單禁止再改產品檔，完整測試仍有 1 套失敗，狀態維持 BLOCKED。
 - QA 為 0 FAIL、1 個既有 RLS 靜態 WARN；未連正式庫、未 commit、未 push、未部署。完整證據與刪改清單見私有 `planB/batch3c3/REPORT.md`。
 
-## 2026-11-28 乙案第三批：員工本人 RPC LINE 驗證（本機準備）
+## 🟢 2026-11-28 乙案第三批：員工本人 RPC LINE 驗證（**已上線：163 已套用、PR #37／#38／#39／#40**）
 
-- 狀態：後端與 C0＋C1＋C2 前端／測試已在本機工作區準備，尚未套用、部署、commit 或 push。
+- 狀態（2026-12-07 更新）：163 已套用、`line-push` 已部署 `self_rpc`、C0～C3 前端已合併上線；舊版函式權限尚未撤除。
 - migration 163 為 15 個第三批函式名稱建立 17 個 `*_verified` 簽名，只授 `service_role`；舊函式與 ACL 不變。
 - `line-push` 新增嚴格白名單 action `self_rpc`，LINE ID 只採 LIFF token 驗證結果；帶公司／無公司多載會精確選擇。
 - `modules/verified-rpc.js` 新增 `callSelfRpc`；讀取預設不自動重登，同頁只提示一次，明確指定 `autoRelogin: true` 才沿用既有表單保留與重登流程。
@@ -30,9 +74,11 @@
 - C2 專屬測試共 76 項，涵蓋白名單參數、無 token、adapter 載入順序、重疊查詢退讓、快取分批、產品檔上限、第四批逐字保護及 3 組反向突變；完整 `npm.cmd test` 與 `bash scripts/qa_check.sh` 的最終結果另見私有 `planB/batch3c2/REPORT.md`。
 - `quick_check_in`、`quick_check_out_after_clock_in_makeup`、`log_checkin_failure`、`submit_makeup_punch`、`get_my_makeup_requests` 因位於自動打卡路徑，保留至需真人手機驗證的第四批。
 - C2 未修改 `checkin.html`、`kiosk.html`、attendance 頁、Edge、migration 與既有模組；`services.html`、`admin.html` 僅升工作單指定快取字串。token 失效防護與撤權門檻見私有 `planB/batch3/DESIGN.md`。
-- 正式狀態：未上線；未執行正式庫 drill；舊匿名呼叫仍可用，不得提前撤權。
+- 正式狀態（2026-12-07 更新）：已上線；舊版函式權限依設計保留，須全部切換並觀察後另行授權撤除。
 
-## 🟡 2026-11-28 乙案第二批管理 RPC 已完成本機準備（尚未上線）
+## 🟢 2026-11-28 乙案第二批管理 RPC（**已上線：162 已套用、2a PR #34、2b PR #35；2c PR #36 已於 11/30 以 PR #43 退回**）
+
+- **2026-12-07 更新：** 162＋`admin_rpc` 與 2a、2b 已上線。2c（`attendance_public.html` 會計查看頁）因會計以電腦查看、不登入 LINE，11/30 退回改版前版本；該頁日後須另行設計不依賴 LINE 登入的作法。以下為當時準備紀錄。
 
 - 已準備 migration 162：29 支既有管理 RPC 各新增一支只允許 `service_role` 的 `*_verified` 包裝函式；既有函式、既有 ACL 與 `quick_check_in` 均未變更。
 - `line-push` 已準備單一白名單 action `admin_rpc`，LINE 身分僅採 LIFF token 驗證結果；前端另以 `callVerifiedRpc` 維持原 `{ data, error }` 呼叫契約。
@@ -41,21 +87,21 @@
 - 狀態：本機準備與自動測試完成，不代表已套用 migration、部署 Edge/前端或撤除舊 ACL；本次未碰正式庫、未 commit、未 push。
 - 未來 rollout 固定順序：162 → line-push → 2a → 2b/2c/第三方盤點 → 至少一個工作日觀察 → 另行授權執行 `revoke_old.sql`。每一步均須重新跑 punch guard 與正反向驗證。
 
-## 🟡 2026-11-27 薪資與請假核准改走 LINE 驗證（161，本地完成、未部署）
+## 🟢 2026-11-27 薪資與請假核准改走 LINE 驗證（**已上線：161 已套用、PR #33 合併 c33c31b**；舊權限撤除待授權）
 
 - 六支薪資／請假核准入口新增只授權 `service_role` 的 verified wrapper；wrapper 以 `SECURITY DEFINER`、固定 `pg_catalog, public, pg_temp` `search_path` 委派現行函式，以相容三支未自行固定 `search_path` 的正式唯讀舊函式，並把暫存 schema 放最後。請假核准委派前另以既有主管 helper 排除公務機帳號；161 本身不撤舊函式權限。
 - `line-push` 新增六個嚴格白名單 action，LINE userId 只取自 LIFF access token 驗證結果；12 個前端呼叫點已改走 `callVerifiedAction`，不再傳前端自報 LINE ID，薪資解鎖 UI 與短效狀態流程未改。
 - 私有撤權、ACL 還原與全交易 drill 放在交接目錄，不進公開 repo。正式上線順序固定為：套 161 → 部署 `line-push` → 合併前端 → 觀察 1 個工作天 → 取得明確授權後才套私有撤權；每一步前後須跑 punch guard。
 - 本輪只建立本地 migration、Edge／前端程式、離線測試與私有 SQL；未連線或寫入正式庫、未部署，且未執行 git add／commit／push。`checkin.html`、`index.html`、`common.js` 與打卡 RPC 均未修改。
 
-## 🟡 2026-11-27 attendance 明確列出欄位（本地完成、未部署）
+## 🟢 2026-11-27 attendance 明確列出欄位（**前端已上線：PR #32 合併 22799fb**；後續欄位權限 160 待授權）
 
 - 權限收緊前置：出勤明細 CSV 的 attendance 查詢改為只讀實際使用欄位，既有公司隔離與員工嵌入欄位不變。
 - 新增共用 19 欄清單、產品讀點靜態掃描與本機 PGlite 欄位授權／回滾測試；新測試已接入 `npm test`。
 - `modules/audit.js` 與 `modules/index.js` 快取版本已同步更新；`checkin.html`、`index.html`、`common.js` 未修改。
 - 上線順序固定：先合併前端，觀察 1 個工作天後，再由具授權者執行後續權限調整；本輪不套用資料庫變更。
 
-## 🟡 2026-11-27 管理端員工敏感欄位改走驗證（159，本地完成、未部署）
+## 🟢 2026-11-27 管理端員工敏感欄位改走驗證（**已上線：159 已套用、PR #31 合併 6d80f68**；159b 待授權）
 
 - `employees` 的一般前端讀取清單由 37 欄縮為 31 欄；保留 `salary_type` 給既有薪資 fallback，手機、Email、緊急聯絡、身分證後四碼則改由 `line-push` 驗證 LINE 身分後呼叫只授 `service_role` 的 `admin_get_employee_sensitive_verified`。
 - verified 讀取會在 DB 再驗同公司 admin／manager／platform_admin，指定員工最多 500 筆，跨公司 ID 不回傳；RPC 可繼續回傳無害的 `salary_type`，但不回 `hourly_rate` 與其他驗證、裝置、GPS 欄位。
@@ -66,7 +112,7 @@
 - 本機驗證：`npm.cmd test` 61/61 套件全過；`qa_check.sh` 0 FAIL／1 個既有 WARN；159b 私有 apply／rollback／drill PGlite 48/48 通過；薪資 fallback、欄位讀取、敏感寫入與 RPC 權限四組反向突變均如預期失敗。
 - 本輪只建立本地 migration／程式／測試與私有 SQL，未連線或寫入正式庫、未部署，且未執行 git add／commit／push。
 
-## 🟢 2026-11-19 公開出勤頁請假月曆顯示修正（本地待審）
+## 🟢 2026-11-19 公開出勤頁請假月曆顯示修正（**已上線：PR #22 合併 71f5ef8**）
 
 - 問題：`attendance_public.html` 的請假月曆原本把 full-day 假單的所有日曆日都畫出，週末／公司假日也計入右上圖例；半天與時數假也一律以每格 1 天累計，與 DB 已扣除休假日的 `leave_requests.days` 不一致。
 - 修正：只在完整假單區間的非休假日數等於 DB `days` 時排除週末／公司假日；若 `days` 缺值或數字顯示該員工可能在休假日有排班，則保守維持全部畫出。上午／下午半天與時數假仍照原日期顯示。
@@ -106,7 +152,7 @@
 - 審核中心請假分頁新增「＋ 代員工請假」對話框；員工清單限定目前公司、在職並排除公務機，成功後關閉對話框、顯示「已代送，等待審核」並重載 pending 清單。
 - 上線順序不可顛倒：153 → `line-push` → 前端；回滾時先回退前端，再回退 Edge，最後由具授權者套用 `153_admin_proxy_leave_verified_rollback.sql`。
 
-## 🟢 2026-10-14 公務機代送請假／補卡（migration 151＋Edge＋前端，**待業主套用／合併／部署**）
+## 🟢 2026-10-14 公務機代送請假／補卡（migration 151＋Edge＋前端，**已上線：151 已套用、PR #17／#18 合併 bf03c6c／27311e7**）
 
 - **migration 151 已套用正式庫（2026-10-14，業主授權；SHA256 29e836e3…a9830）**：套用前五支目標函式與當日參考原文 md5 逐支相同（無漂移）。員工自助 6 情境（成功、重複、時段錯、非員工、補卡逾 7 天、未來日期）套用前後回應逐字相同；三支自助函式 ACL 不變；internal 只有 postgres；兩支公務機 RPC 只有 postgres／service_role，anon 帶完整參數呼叫回 42501。service_role 交易內實測（最後回復，0 殘留）：公務機替 E001（未綁 LINE）送假與補卡皆 success 且為 pending、請假原因與補卡備註帶「[公務機送出]」；本米員工、離職員工被拒；非公務機 LINE 帳號回 access_denied。Edge Function 與前端尚未部署。
 
@@ -117,7 +163,7 @@
 - 離線測試涵蓋 PGlite 權限／跨公司／離職／pending／7 天／重疊／員工自助一致性，Edge 參數與未驗證裝置，及 kiosk 靜態／jsdom 互動；反向對照會在缺少 B 包時失敗。
 - **上線順序固定：套 151 → 部署 `line-push` Edge Function → 合併前端。** 不可先上前端；回滾則反向操作：先回退前端，再回退 Edge，最後由函式擁有者套用 151 rollback。
 
-## 🟡 2026-10-13 RLS 收斂第二階段 149-C／員工端與公開頁 leave_requests 改走 RPC（已實作，未部署）
+## 🟢 2026-10-13 RLS 收斂第二階段 149-C／員工端與公開頁 leave_requests 改走 RPC（**已上線：PR #16 合併 30545ac**）
 
 - 員工端 `common.js` 的同時請假提示改呼叫 `get_company_leave_overlap`，本人重疊檢查、月請假天數與 `records.html` 月曆改呼叫 `get_my_leave_requests`；所有本人 RPC 都沿用 `currentEmployee?.line_user_id || liffProfile?.userId` 並傳 `p_company_id`。
 - `checkLeaveAvailability` 改讀頂層 `employee_name`；RPC 失敗時顯示「暫時無法確認」警告但不禁用送出，`findMyOverlappingLeave` 失敗則回到送假 RPC 的伺服器端重疊防線，不會無提示阻擋正常送假。
@@ -127,7 +173,7 @@
 - `npm.cmd test` 僅剩業主事先允許的 21:00 後既有 `attendance-schedules-write-lock` **84 通過／3 失敗**：兩項下班操作回 `checkout_time_expired`，另一項因第一項未完成而無法自動結案；與 149-C 無關。
 - 本輪未連線正式庫、未寫入 DB、未操作 Supabase Dashboard、未部署，且未執行 git add／commit／push；前端正式可用仍取決於 149-A migration 已在目標環境套用。
 
-## 🟡 2026-10-13 RLS 收斂第二階段 149-B／管理端 leave_requests 改走 RPC（已實作，未部署）
+## 🟢 2026-10-13 RLS 收斂第二階段 149-B／管理端 leave_requests 改走 RPC（**已上線：PR #15 合併 878359b**）
 
 - 管理端 8 個讀取點（`attendance_overview.html` #1、`modules/audit.js` #6/#7、`modules/leave.js` #8/#9、`modules/payroll.js` #10/#11、`modules/schedules.js` #12）已改呼叫 `get_company_leave_requests`，並傳入 `p_company_id`、`p_line_user_id` 與各頁原有日期／狀態條件。
 - RPC 回傳沿用 149-A 的欄位契約，包含 `days`、`leave_period`、`leave_hours` 與 `employees` 巢狀物件；呼叫端不需擴張資料形狀。
@@ -137,7 +183,7 @@
 - `npm.cmd test` 僅剩使用者事先允許的 21:00 後既有 `attendance-schedules-write-lock` **84 通過／3 失敗**（`checkout_time_expired`）；`qa_check.sh` 0 FAIL／1 既有 WARN，兩支 hook 無新警告，`git diff --check` 通過。
 - 本輪未連線正式庫、未寫入 DB、未操作 Supabase Dashboard、未部署，且依指示未執行 git add／commit／push；前端正式可用仍取決於 149-A migration 已在目標環境套用。
 
-## 🟢 2026-10-13 RLS 收斂第二階段 149-A／leave_requests 讀取 RPC（**已套用正式庫**；前端 149-B／C 待合併）
+## 🟢 2026-10-13 RLS 收斂第二階段 149-A／leave_requests 讀取 RPC（**已套用正式庫**；前端 149-B／C 已於 PR #15／#16 合併）
 
 - **套用**：2026-10-13 業主授權「授權套用 migration 149 到正式庫（PR #14）…」後套用（SHA256 ac62eb13…a6659bd7）。四支函式 SECURITY DEFINER、STABLE，ACL 僅 postgres／service_role／anon／authenticated。
 - **套用後實測（anon 金鑰打 REST，唯讀）**：大正 admin 查 2026 年 → 88 筆＝直接 SQL 計數 88；一般員工、無身分呼叫管理員 RPC → 42501 access_denied；E809 本人 → 4 筆＝SQL 4、只含本人；E809 帶本米公司 → 0 筆；重疊 RPC 10 月 → 8 筆＝SQL 8、不含本人、只 5 欄；區間 90 天 → 22023 date_range_too_large；公開今日 → 1 人＝SQL 1、只 2 欄；公開 RPC 帶日期參數 → 函式不存在（無法查歷史）。

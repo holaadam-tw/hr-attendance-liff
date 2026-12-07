@@ -181,20 +181,73 @@ async function saveSetting(key, value, description) {
 - 2026-10-13: RLS 階段 2 `leave_requests` 讀取 RPC 第一批（migration 149-A，未套正式庫）：管理端 `get_company_leave_requests` 必須以 `is_company_manager_caller` 驗權且查詢固定 `e.company_id=p_company_id`；本人 `get_my_leave_requests` 只由 `p_line_user_id+p_company_id` 唯一解析在職員工，不接受 employee_id 作授權依據；一般員工的同時請假警告改由 `get_company_leave_overlap` 查同公司、排除本人、approved／pending 且重疊的最小五欄，區間最多 62 天／200 筆；公開 `get_public_today_leave_employees(uuid)` 不接受日期，只用 `(now() AT TIME ZONE 'Asia/Taipei')::date` 回當日 approved／pending 的 DISTINCT `employee_id/employee_name`。四支皆 SECURITY DEFINER＋固定 search_path，前三支日後須加入 migration 141 wrapper 產生器；149-A 不撤既有 SELECT／讀取政策，前端切換留待 149-B/C。
 - 2026-10-13: RLS 階段 2 管理端前端第二批（149-B，未部署）：8 個管理端 `leave_requests` 讀取點統一改呼叫 `get_company_leave_requests`，管理員識別沿用各模組既有 `currentAdminEmployee.line_user_id`（頁面既有 fallback 才使用 LIFF profile），並保留 149-A 的 `employees` JSON 巢狀物件、`days`、`leave_period`、`leave_hours` 契約。薪資與報表 RPC 失敗一律中止並顯示既有錯誤訊息，避免失敗被當成零請假；排班失敗會清空請假覆蓋，避免沿用舊週期資料。149-C 的 `common.js`、`records.html`、`attendance_public.html` 未納入本階段。
 - 2026-10-13: RLS 階段 2 員工端與公開頁第三批（149-C，未部署）：`common.js`／`records.html` 的本人請假讀取改走 `get_my_leave_requests`，同時請假提示改走只回最小欄位且由伺服器排除本人的 `get_company_leave_overlap`；可送假提示在查詢失敗時採「警告但不阻擋」，最後仍由 `submit_leave_request` 的伺服器端規則裁決。`attendance_public.html` 僅在查看台灣今日時呼叫 `get_public_today_leave_employees`，畫面只顯示「請假」；非今日不查請假 RPC。日出勤 RPC 若在非今日回傳 `on_leave`，有打卡仍顯示 `working`／`completed`，無打卡則轉為中性 `not_shown`（畫面及 Excel 為「—」），且從應出勤、未打卡／缺勤及請假統計排除；禁止把隱藏的請假改判成缺勤。前端不得再直接 `from('leave_requests')`，所有 HTML 的 `common.js` cache-buster 統一為 `20261013-leaverpc149c`。
-- 2026-10-14: 公務機請假／補卡（migration 151＋B 包，未部署）。身分鏈固定為 `kiosk.html callVerifiedAction` → `line-push` 驗 LIFF token → service-role 呼叫 `kiosk_submit_leave_verified`／`kiosk_submit_makeup_verified`；公司只由 `kiosk_resolve_verified` 決定，目標員工再以 employee_id＋company_id＋在職鎖定，支援未綁 LINE 員工。151 把員工自助送單規則抽成不可由 Data API/service_role 直接執行的 internal，兩條 kiosk 路徑只加 `[公務機送出]` 稽核前綴並固定 pending。Edge action=`kiosk_leave`／`kiosk_makeup` 採欄位白名單，拒絕 status／approver／company_id，缺 151 回 db_not_migrated；不新增即時推播，pending 由既有 09:10 LINE 待辦彙總涵蓋。前端申請不拍照，30 秒閒置回首頁，成功結果 3 秒後清除員工與表單。部署順序不可顛倒：151 → line-push → kiosk 前端；回滾反向。`i18n.js` kiosk 快取版本為 `20261014-kioskrequests`。
-- 2026-11-19: 管理員代員工請假（migration 153，未套用／未部署）。身分鏈固定為 `admin.html` → `callVerifiedAction('admin_proxy_leave')` → `line-push` 驗 LIFF token → service-role 呼叫 `admin_submit_leave_for_employee_verified`；DB 以 `is_company_manager_caller` 驗 admin／manager／platform_admin，目標員工鎖同公司、在職、非公務機，再委派 151 的 `submit_leave_request_internal`，所以狀態一律 pending 並沿用重疊／工作日／半天／時數規則。稽核姓名只由 DB 查詢，reason 前綴固定 `[管理員代送：姓名] `；前端不得傳 status／approver，員工下拉查詢必帶 currentCompanyId。上線順序：153 → line-push → 前端；回滾反向。
-- 2026-11-19: 管理員補訂當天便當（migration 154，待套用／部署）。身分鏈固定為 `admin.html` → `callVerifiedAction('admin_lunch_today')` → `line-push` 驗 LIFF token → service-role 呼叫 `admin_order_lunch_today_verified`；DB 以 `is_company_manager_caller` 驗權並鎖同公司、在職、非公務機目標，日期只取台灣今日，regular／vegetarian／none 以同員工同日 upsert 成 ordered 葷／ordered 素／cancelled，notes 的管理員姓名只由 DB 決定；RPC 撤 PUBLIC／anon／authenticated EXECUTE，部署順序為 154 → line-push → 前端。
-- 2026-11-19: 公務機截止前重選當天便當（migration 155，待套用／部署）。`kiosk_lunch_today_verified`／status 只由 service-role 經 line-push 呼叫，公司由 `kiosk_resolve_verified` 決定，DB 台灣今日與 `lunch_deadline`（`10:00`／`9`／數字，無效預設 10:00）共同裁決；截止後 `deadline_passed` 零寫入。kiosk 的按鈕與打卡後彈窗都走 verified action，不再直接 upsert `lunch_orders`；154 管理員截止後補訂行為不變。部署順序為 154、155 → line-push → 前端。
+- 2026-10-14: 公務機請假／補卡（migration 151＋B 包；已上線，PR #17／#18）。身分鏈固定為 `kiosk.html callVerifiedAction` → `line-push` 驗 LIFF token → service-role 呼叫 `kiosk_submit_leave_verified`／`kiosk_submit_makeup_verified`；公司只由 `kiosk_resolve_verified` 決定，目標員工再以 employee_id＋company_id＋在職鎖定，支援未綁 LINE 員工。151 把員工自助送單規則抽成不可由 Data API/service_role 直接執行的 internal，兩條 kiosk 路徑只加 `[公務機送出]` 稽核前綴並固定 pending。Edge action=`kiosk_leave`／`kiosk_makeup` 採欄位白名單，拒絕 status／approver／company_id，缺 151 回 db_not_migrated；不新增即時推播，pending 由既有 09:10 LINE 待辦彙總涵蓋。前端申請不拍照，30 秒閒置回首頁，成功結果 3 秒後清除員工與表單。部署順序不可顛倒：151 → line-push → kiosk 前端；回滾反向。`i18n.js` kiosk 快取版本為 `20261014-kioskrequests`。
+- 2026-11-19: 管理員代員工請假（migration 153；已上線，PR #20）。身分鏈固定為 `admin.html` → `callVerifiedAction('admin_proxy_leave')` → `line-push` 驗 LIFF token → service-role 呼叫 `admin_submit_leave_for_employee_verified`；DB 以 `is_company_manager_caller` 驗 admin／manager／platform_admin，目標員工鎖同公司、在職、非公務機，再委派 151 的 `submit_leave_request_internal`，所以狀態一律 pending 並沿用重疊／工作日／半天／時數規則。稽核姓名只由 DB 查詢，reason 前綴固定 `[管理員代送：姓名] `；前端不得傳 status／approver，員工下拉查詢必帶 currentCompanyId。上線順序：153 → line-push → 前端；回滾反向。
+- 2026-11-19: 管理員補訂當天便當（migration 154；已上線，PR #21）。身分鏈固定為 `admin.html` → `callVerifiedAction('admin_lunch_today')` → `line-push` 驗 LIFF token → service-role 呼叫 `admin_order_lunch_today_verified`；DB 以 `is_company_manager_caller` 驗權並鎖同公司、在職、非公務機目標，日期只取台灣今日，regular／vegetarian／none 以同員工同日 upsert 成 ordered 葷／ordered 素／cancelled，notes 的管理員姓名只由 DB 決定；RPC 只限伺服器端執行，部署順序為 154 → line-push → 前端。
+- 2026-11-19: 公務機截止前重選當天便當（migration 155；已上線，PR #21）。`kiosk_lunch_today_verified`／status 只由 service-role 經 line-push 呼叫，公司由 `kiosk_resolve_verified` 決定，DB 台灣今日與 `lunch_deadline`（`10:00`／`9`／數字，無效預設 10:00）共同裁決；截止後 `deadline_passed` 零寫入。kiosk 的按鈕與打卡後彈窗都走 verified action，不再直接 upsert `lunch_orders`；154 管理員截止後補訂行為不變。部署順序為 154、155 → line-push → 前端。
 - 2026-11-27: migration 156 新增 `employees.default_lunch`（NULL／regular／vegetarian／none）與僅 service-role 可執行的 `kiosk_lunch_apply_default_verified`；公務機上班後依 DB 台灣日期、截止、三層 lunch 開關及「今日任何列都不覆蓋」規則自動套用，前端 result 彈窗不可略過且 60 秒零寫入回首頁，上線順序固定為 156 → line-push → 前端 → 後台設定 E001。
 # 2026-11-27 Storage 權限決策
 
 - selfies 維持 public bucket，前端只以時間戳新路徑 upload 並以 getPublicUrl 讀取。
 - migration 157 僅允許 anon/authenticated INSERT；不允許 UPDATE/DELETE。若未來需要替換或刪除物件，必須新增具身分與物件歸屬驗證的伺服器端流程，不可恢復公開政策。
 - 2026-11-27: employees 前端讀取改為明確欄位清單（`modules/employee-read-columns.js`，37 欄），admin 6 處 `select('*')` 已移除；新增掃描測試保證所有直接與嵌入查詢欄位都在清單內。之後 employees 新增欄位若前端要讀，必須同步加進清單。
-- 2026-11-27: 乙案第一批（migration 161，本地未部署）把薪資讀寫、薪資設定與請假核准的 12 個前端呼叫統一改為 `callVerifiedAction` → `line-push` 驗 LIFF token → service-role 呼叫六支 `*_verified` wrapper。wrapper 把已驗證 LINE ID 委派給 2026-11-27 現行函式，為 SECURITY DEFINER、只授 service_role，並固定 `pg_catalog, public, pg_temp` search_path，以相容未自行固定 search_path 且使用未限定表名的三支正式唯讀舊函式；`pg_temp` 明列最後避免遮蔽。請假核准 wrapper 委派前沿用 `is_company_manager_caller`，避免公務機帳號因舊 `has_company_access(..., true)` 例外取得審核權。161 不撤七個舊簽章權限；撤權是私有、需另行授權的第二階段。上線順序固定：161 → Edge → 前端 → 觀察一工作天 → 私有 revoke；薪資 unlock token 仍只控制 UI 短效解鎖，不得被誤當這六支資料 RPC 的授權參數。
+- 2026-11-27: 乙案第一批（migration 161；已上線，PR #33）把薪資讀寫、薪資設定與請假核准的 12 個前端呼叫統一改為 `callVerifiedAction` → `line-push` 驗 LIFF token → service-role 呼叫六支 `*_verified` wrapper。wrapper 把已驗證身分委派給 2026-11-27 現行函式，為 SECURITY DEFINER、只授 service_role，並固定 `pg_catalog, public, pg_temp` search_path，以相容未自行固定 search_path 且使用未限定表名的三支正式唯讀舊函式；`pg_temp` 明列最後避免遮蔽。請假核准 wrapper 委派前沿用 `is_company_manager_caller`，避免公務機帳號因舊 `has_company_access(..., true)` 例外取得審核權。161 不撤七個舊簽章權限；撤權是私有、需另行授權的第二階段。上線順序固定：161 → Edge → 前端 → 觀察一工作天 → 私有 revoke；薪資 unlock token 仍只控制 UI 短效解鎖，不得被誤當這六支資料 RPC 的授權參數。
 - 2026-11-28：乙案第二批採「一個 Edge action + 嚴格函式/參數白名單」擴充管理 RPC。migration 162 的 29 支 `*_verified` 只做固定 `public, pg_temp` search_path 的直接委派，瀏覽器無執行權；`line-push/admin_rpc` 驗證 LIFF 後注入 `p_line_user_id`，瀏覽器相容層 `modules/verified-rpc.js` 模擬 Supabase `{data,error}`。舊 RPC 撤權是獨立、延後且須另行授權的私有封包，不隨 162 執行；上線順序固定為 162 → Edge → 2a → 2b/2c/第三方盤點 → 一個工作日觀察 → 撤權。
-- 2026-11-28：`attendance_public.html` 不載入 `common.js`，因此乙案 2c 在頁面內實作同契約的 `callVerifiedRpc`，複製參數、移除前端自報 `p_line_user_id`，再交給既有 `callAttendanceVerifiedAction('admin_rpc')`。verified 讀取缺 LIFF token 時不得觸發多個 confirm：上方提示列只顯示一次，各區塊顯示可讀錯誤；使用者按「重新登入」才轉往 LIFF，且以公司＋LINE userId 的 sessionStorage 冷卻鍵避免重複轉址。verified 寫入仍維持原 confirm。`get_public_today_leave_employees` 不在 ADMIN_RPC_SPECS，維持直接 RPC。
+- 2026-11-28：`attendance_public.html` 不載入 `common.js`，因此乙案 2c 在頁面內實作同契約的 `callVerifiedRpc`，複製參數、移除前端自報 `p_line_user_id`，再交給既有 `callAttendanceVerifiedAction('admin_rpc')`。verified 讀取缺 LIFF token 時不得觸發多個 confirm：上方提示列只顯示一次，各區塊顯示可讀錯誤；使用者按「重新登入」才轉往 LIFF，且以公司＋LINE userId 的 sessionStorage 冷卻鍵避免重複轉址。verified 寫入仍維持原 confirm。`get_public_today_leave_employees` 不在 ADMIN_RPC_SPECS，維持直接 RPC。**（2026-11-30 已退回：會計以電腦查看、不登入 LINE，2c 改版讓該頁讀不到資料，PR #43 將 `attendance_public.html` 還原為 2c 前版本；此頁目前不走 `admin_rpc`，日後收斂須另設計不依賴 LINE 登入的作法。）**
 - 2026-11-28：乙案第三批採 `line-push/self_rpc` 作為員工本人 RPC 的 generic verified boundary。Edge 以嚴格簽名白名單驗證 payload，拒絕前端提供 `p_line_user_id`，再注入 LIFF token 驗證身分；只有簽名不含 `p_company_id` 時才允許省略 company，且此例外不得影響其他 action。migration 163 僅建立 15 名／17 簽名的 service-role wrapper，不改舊 ACL。`submit_makeup_punch` 與 `get_my_makeup_requests` 已確認存在自動打卡路徑，連同三支 quick/log RPC 延至第四批真人手機驗證；第三批前端全部換完並觀察一工作日前不得撤舊權。
 - 2026-11-28：乙案第三批 C0＋C1 前端採 `modules/verified-rpc.js` 的 `callSelfRpc`。讀取預設 `autoRelogin=false`，缺 token／Edge 回 `unauthenticated` 時只回 Supabase 相容錯誤並同頁提示一次；只有主動寫入明確指定 `true` 才委派既有 `callVerifiedAction`。是否帶公司由 SELF_RPC_SPECS 對應的六函式清單控制，無公司簽名會移除多餘 `p_company_id`。salary／schedule／fieldwork 六個呼叫點已換版；外勤軌跡維持失敗保留 buffer，後續每次呼叫重新取 LIFF token。註冊頁不載 common，使用本地最小 self_rpc helper，只採當下 `liff.getAccessToken()`，缺 token 引導重掃公司 LINE QR Code。打卡五支第四批函式、common 與所有受保護頁均未修改。
 - 2026-11-28：乙案第三批 C2 把 `common.js`、`records.html`、`index.html`、`i18n.js` 工作單指定的本人／管理 RPC 改走 `self_rpc`／`admin_rpc`，前端不再自報 `p_line_user_id`。`common.js` 自帶與 `modules/verified-rpc.js` 同契約的最小 adapter，確保未載 helper 的員工頁仍可運作；helper 若後載不得覆寫既有全域實作。讀取固定 `autoRelogin=false`，請假、加班、語言與假日維護等使用者主動寫入才明確啟用表單保留重登。請假送出與歷史查詢的舊多載 fallback 已移除；同時請假查詢失敗仍保守放行到送出 RPC。C2 只升 `admin/index/records/services` 的 common 快取及 `index/records/services` 的 i18n 快取；打卡、補卡三函式與其他 common 消費頁保留第四批，不可提前整站升版。
-- 2026-11-28：乙案第四批以 migration 164 為 5 支打卡／補卡 RPC 建立 service-role-only verified wrapper，舊函式與 ACL 保留。前端用每公司 `system_settings.punch_verified_rollout` JSON 控制 `off/pilot/on`，設定不進 session cache，缺值或錯值 fail-safe 為 `off`；`pilot_employee_ids` 使用目前公司的 employee UUID。verified transport 只在 `unauthenticated`、`network_error`、`service_unavailable`、`db_not_migrated` 時允許同一 operation 退回舊 RPC 一次並寫非遞迴稽核；DB 成功、業務拒絕、`rpc_failed`、`invalid_response` 與未知錯誤一律不重送。撤舊 ACL 前必須先完成真機上／下班與補卡試點、至少一個完整工作日零 fallback 觀察，並先部署移除 fallback 的前端版本；164 只代表本機準備，未部署。
+- 2026-11-28：乙案第四批以 migration 164 為 5 支打卡／補卡 RPC 建立 service-role-only verified wrapper，舊函式與 ACL 保留。前端用每公司 `system_settings.punch_verified_rollout` JSON 控制 `off/pilot/on`，設定不進 session cache，缺值或錯值 fail-safe 為 `off`；`pilot_employee_ids` 使用目前公司的 employee UUID。verified transport 只在 `unauthenticated`、`network_error`、`service_unavailable`、`db_not_migrated` 時允許同一 operation 退回舊 RPC 一次並寫非遞迴稽核；DB 成功、業務拒絕、`rpc_failed`、`invalid_response` 與未知錯誤一律不重送。撤舊 ACL 前必須先完成真機上／下班與補卡試點、至少一個完整工作日零 fallback 觀察，並先部署移除 fallback 的前端版本；164 已上線（PR #41），開關全公司仍為 `off`，試點待重新排期。
+
+# 乙案：LINE 驗證呼叫架構（2026-12-07 狀態整理）
+
+> 本節整合上方 2026-11-27～11-28 各批次條目，作為現況總覽；細節仍以各條目為準。
+
+## 呼叫鏈
+
+```
+前端頁面
+  ├─ callVerifiedAction(action, payload)          ← 單一用途 action（薪資、請假核准、公務機、代請假、便當…）
+  ├─ callVerifiedRpc(fn, args)  → action='admin_rpc'  ← 管理功能（ADMIN_RPC_SPECS 白名單）
+  └─ callSelfRpc(fn, args)      → action='self_rpc'   ← 員工本人功能（SELF_RPC_SPECS 白名單）
+        │  附 LIFF access token；前端不帶 p_line_user_id（帶了會被拒）
+        ▼
+line-push Edge Function（supabase/functions/line-push/handler.ts）
+  1. 以 LIFF token 向 LINE 驗證，取得呼叫者身分
+  2. 依白名單檢查函式名稱、參數名、型別、列舉、長度上限
+  3. 注入已驗證身分 → 以 service_role 呼叫 <fn>_verified
+        ▼
+DB：<fn>_verified（SECURITY DEFINER、固定 search_path、只授 service_role）
+  → 直接委派既有函式（業務規則不變；公司／角色由 DB 再驗）
+```
+
+- `callVerifiedRpc`／`callSelfRpc` 回傳模擬 Supabase `{ data, error }`，呼叫端改動最小。
+- `common.js` 內建同契約的最小 adapter（員工頁不必另載 helper）；`modules/verified-rpc.js` 給後台等模組使用，後載時不覆寫已存在的全域實作。兩邊的 `SELF_RPC_COMPANY_FNS` 須與 handler 中需要 `p_company_id` 的函式集合一致（有契約測試把關）。
+- 讀取預設 `autoRelogin=false`（失敗只提示一次、不轉頁）；使用者主動送出的寫入才明確啟用「保留表單＋重新登入」。
+- 全站 `common.js`／`verified-rpc.js` 快取版本已於 C3（PR #40）統一；上方 C2 條目「不可提前整站升版」的限制已不適用。
+- 新增要走驗證的 RPC：建 `*_verified` migration（只授 service_role）→ 加入對應 SPECS 白名單 → 前端改用 helper → 補契約測試（禁止前端直接呼叫已受驗證的 RPC）。
+
+## 各批次現況
+
+| 批次 | migration | 範圍 | 狀態 |
+|------|-----------|------|------|
+| 第一批 | 161 | 薪資讀寫、薪資設定、請假核准（單一用途 action） | 已上線（PR #33） |
+| 第二批 2a／2b | 162（`admin_rpc`） | 後台模組、打卡總覽（管理後台） | 已上線（PR #34／#35） |
+| 第二批 2c | — | 打卡總覽（會計查看） | 11/30 退回（PR #43），維持舊版 |
+| 第三批 C0～C3 | 163（`self_rpc`） | 員工本人：班表、薪資、外勤、註冊、請假、加班、出勤紀錄、假日 | 已上線（PR #37～#40） |
+| 第四批 | 164 | 打卡／補卡 5 支，經 `callPunchRpcWithRollout` | 已上線，開關 `off` |
+| 開關保護 | 165 | `punch_verified_rollout` 只限管理員修改、格式與名單檢查 | 已上線（PR #42） |
+
+## 打卡試點開關
+
+- 每公司 `system_settings.punch_verified_rollout`：`{ mode: off | pilot | on, pilot_employee_ids: [...] }`；缺值或格式錯誤一律視為 `off`，改設定即可回滾、不需部署。
+- 165 起只有管理員能改此設定，名單限本公司在職、非公務機員工，最多 50 人。
+- 驗證路徑僅在 `unauthenticated`／`network_error`／`service_unavailable`／`db_not_migrated` 時退回舊路徑一次並記錄；資料庫已處理、業務拒絕或未知結果一律不重送，避免重複打卡。
+
+## 收尾順序（未完成，皆需業主授權）
+
+1. 欄位讀取權限收斂（158、159b、160）。
+2. 打卡試點重新排期 → 真人手機驗證 → 觀察零退回 → 評估 `on`，再部署移除退回路徑的前端。
+3. 便當訂單寫入改走 LINE 驗證（準備中）；換班申請讀取改走伺服器端函式後再收斂讀取權限。
+4. 全部切換並觀察至少一個工作天後，才撤除舊版函式權限（撤權腳本不進公開 repo）。
+5. 每段調整前後都要跑每日自動檢查同一套（打卡、照片、後台、員工頁），全數通過才往下。
