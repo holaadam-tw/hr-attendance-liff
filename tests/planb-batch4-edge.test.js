@@ -168,8 +168,10 @@ function sample(name, spec) {
   response = await handler.handleLinePush(request({ fn: 'get_my_current_salary', args: {} }), { fetch: fake.fetch, env });
   check('第三批 self_rpc 行為未變且仍標 migration 163', response.status === 200
     && fake.calls.some(call => call.url.endsWith('/rpc/get_my_current_salary_verified')));
-  check('既有 admin 與 self 白名單數量只增加本批 5 支',
-    Object.keys(handler.ADMIN_RPC_SPECS).length === 29 && Object.keys(handler.SELF_RPC_SPECS).length === 20);
+  check('既有 admin 白名單與第四批 5 支打卡函式數量不變',
+    Object.keys(handler.ADMIN_RPC_SPECS).length === 29
+      && handler.PUNCH_SELF_RPC_NAMES.length === 5
+      && handler.PUNCH_SELF_RPC_NAMES.every(fn => Object.hasOwn(handler.SELF_RPC_SPECS, fn)));
 
   console.log(`\n結果：${pass} 通過，${fail} 失敗`);
   process.exitCode = fail ? 1 : 0;

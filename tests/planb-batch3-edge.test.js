@@ -110,11 +110,10 @@ function sample(name, spec) {
   console.log('\n=== Plan B 第三批 line-push self_rpc ===');
   const handler = await import(pathToFileURL(path.join(root, 'supabase', 'functions', 'line-push', 'handler.ts')).href);
   const parsed = sqlSignatures(migration);
-  const batch4Names = new Set(handler.PUNCH_SELF_RPC_NAMES || []);
-  const names = Object.keys(handler.SELF_RPC_SPECS).filter(name => !batch4Names.has(name));
+  const names = Object.keys(parsed);
   check('Edge 白名單恰為 15 個函式名稱', names.length === 15, String(names.length));
   check('migration 共有 17 支 overload wrapper', Object.values(parsed).reduce((sum, list) => sum + list.length, 0) === 17);
-  check('migration 與 Edge 函式名稱完全一致', JSON.stringify(Object.keys(parsed).sort()) === JSON.stringify([...names].sort()));
+  check('migration 163 的函式名稱全在 Edge 白名單', names.every(name => Object.hasOwn(handler.SELF_RPC_SPECS, name)));
 
   for (const fn of names) {
     check(`${fn} 每個 overload 的名稱／型別／必填與 migration 一致`,

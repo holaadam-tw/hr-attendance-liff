@@ -151,7 +151,7 @@
         </div>
     </div>
 
-<script src="common.js?v=20261128-planb164"></script>
+<script src="common.js?v=20261207-lunch166"></script>
     <script>
         // === 全域錯誤監控 ===
         window._errLogCount = 0; window._errLogResetTs = 0;
@@ -402,13 +402,15 @@
             if (!confirm(msgs[selectedLunchType])) return;
             
             try {
-                await sb.from('lunch_orders').upsert({
-                    employee_id: currentEmployee.id,
-                    order_date: dateEl.value,
-                    is_vegetarian: selectedLunchType === 'vegetarian',
-                    status: selectedLunchType === 'none' ? 'cancelled' : 'ordered',
-                    notes: document.getElementById('lunchNotes')?.value || (selectedLunchType === 'none' ? '今日不訂購' : '')
-                }, { onConflict: 'employee_id,order_date' });
+                const { data, error } = await callSelfRpc('lunch_order_self_save', {
+                    p_company_id: currentCompanyId,
+                    p_order_date: dateEl.value,
+                    p_action: selectedLunchType === 'none' ? 'cancel' : 'order',
+                    p_is_vegetarian: selectedLunchType === 'vegetarian',
+                    p_special_requirements: null,
+                    p_notes: document.getElementById('lunchNotes')?.value || (selectedLunchType === 'none' ? '今日不訂購' : '')
+                }, { autoRelogin: true });
+                if (error || data?.success !== true) throw error || new Error(data?.error || '便當訂購失敗');
                 
                 showToast(selectedLunchType === 'none' ? tEmployee('lunchNoneSaved') : tEmployee('lunchSuccess'));
                 checkMyOrder();
@@ -429,11 +431,15 @@
             if (!confirm(`確定改為「${label}便當」？`)) return;
             
             try {
-                await sb.from('lunch_orders').update({
-                    is_vegetarian: newType === 'vegetarian',
-                    status: 'ordered',
-                    notes: ''
-                }).eq('id', myCurrentOrder.id);
+                const { data, error } = await callSelfRpc('lunch_order_self_save', {
+                    p_company_id: currentCompanyId,
+                    p_order_date: myCurrentOrder.order_date,
+                    p_action: 'modify',
+                    p_is_vegetarian: newType === 'vegetarian',
+                    p_special_requirements: null,
+                    p_notes: ''
+                }, { autoRelogin: true });
+                if (error || data?.success !== true) throw error || new Error(data?.error || '便當修改失敗');
                 
                 showToast(`✅ 已改為${label}便當`);
                 checkMyOrder(); loadLunchSummary();
@@ -445,10 +451,15 @@
             if (!confirm('確定取消訂購？')) return;
             
             try {
-                await sb.from('lunch_orders').update({
-                    status: 'cancelled',
-                    notes: '取消訂購'
-                }).eq('id', myCurrentOrder.id);
+                const { data, error } = await callSelfRpc('lunch_order_self_save', {
+                    p_company_id: currentCompanyId,
+                    p_order_date: myCurrentOrder.order_date,
+                    p_action: 'cancel',
+                    p_is_vegetarian: false,
+                    p_special_requirements: null,
+                    p_notes: '取消訂購'
+                }, { autoRelogin: true });
+                if (error || data?.success !== true) throw error || new Error(data?.error || '便當取消失敗');
                 
                 showToast('🚫 已取消訂購');
                 checkMyOrder(); loadLunchSummary();

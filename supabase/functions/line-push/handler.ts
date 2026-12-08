@@ -198,6 +198,14 @@ export const SELF_RPC_SPECS: Record<string, SelfRpcSpec> = {
     p_limit: p('integer', true, { min: 1, max: 100 }),
     p_company_id: p('uuid', true),
   })] },
+  lunch_order_self_save: { signatures: [signature({
+    p_company_id: p('uuid', true),
+    p_order_date: p('date', true),
+    p_action: p('text', true, { maxLength: 20, allowed: ['order', 'modify', 'cancel'] }),
+    p_is_vegetarian: p('boolean', true),
+    p_special_requirements: p('text', true, { nullable: true, maxLength: 500 }),
+    p_notes: p('text', true, { nullable: true, maxLength: 500 }),
+  })] },
 }
 
 export const PUNCH_SELF_RPC_NAMES = [
@@ -238,6 +246,7 @@ const RPC_MIGRATION: Record<string, string> = {
   ...Object.fromEntries(Object.keys(ADMIN_RPC_SPECS).map((fn) => [`${fn}_verified`, '162'])),
   ...Object.fromEntries(Object.keys(SELF_RPC_SPECS).map((fn) => [`${fn}_verified`, '163'])),
   ...Object.fromEntries(PUNCH_SELF_RPC_NAMES.map((fn) => [`${fn}_verified`, '164'])),
+  lunch_order_self_save_verified: '166',
 }
 
 async function callRpc(deps: Deps, fn: string, args: Record<string, unknown>): Promise<{ ok: boolean; data: any; missing?: string }> {
