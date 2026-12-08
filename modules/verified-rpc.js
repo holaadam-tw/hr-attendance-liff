@@ -11,6 +11,7 @@
         'get_leave_history',
         'get_my_leave_requests',
         'get_my_makeup_requests',
+        'lunch_order_self_save',
         'log_checkin_failure',
         'register_employee',
         'set_my_preferred_language',

@@ -97,6 +97,8 @@ const SUITES = [
   { name: 'Plan B Batch 4 打卡漸進切換與 fallback', file: 'planb-batch4-frontend.test.js' },
   { name: 'Plan B 長期內容與快取一致性契約', file: 'planb-long-lived-contracts.test.js' },
   { name: '165 打卡試點開關只限管理員（PGlite）', file: 'punch-rollout-admin-only.pglite.test.js' },
+  { name: '166 便當訂單寫入改走 LINE 驗證（PGlite）', file: 'lunch-order-self-verified.pglite.test.js' },
+  { name: '166 便當訂單寫入改走 LINE 驗證（Edge／前端契約）', file: 'lunch-order-self-contract.test.js' },
 ];
 
 const results = [];

@@ -1487,3 +1487,7 @@ PostgREST（anon key，無寫入）另測兩種呼叫形狀都能正確解析：
 - selfies Storage 已新增 migration 157：保留公開讀取與新增，上傳政策收斂為一條，移除公開覆寫與刪除；含精確回滾及 PGlite 正反向測試。employees、attendance、lunch_orders 本階段完成讀取點盤點，未變更其讀取政策。
 - **157 狀態：2026-11-27 已套用正式庫、PR #24 合併 3923dfd。** 套用後以正式站 checkin.html／kiosk.html 的上傳程式在無頭 Chrome 實測：新增上傳成功、公開讀取 200、覆寫被拒、刪除無效；測試物件已清除（DB 確認 0 筆）。
 - **employees 讀取前置（PR #25 合併 63accbf，2026-11-27）：** admin 端 6 處 `select('*')` 改用 `modules/employee-read-columns.js` 的明確欄位清單；新增 `tests/employees-read-columns.test.js` 掃描所有產品檔的 employees 直接／嵌入查詢必須在清單內。正式後台以 Puppeteer 驗證員工清單正常。後續權限調整待業主授權。
+
+## 2026-12-07 修復紀錄
+
+- **B59（本機準備完成、未 commit／未部署／未碰正式庫）：** 員工便當訂／改／取消原有五個瀏覽器直接寫入點，已改為 migration 166 的 LINE 驗證本人 RPC；Edge 僅允許嚴格日期、action、boolean 與 500 字欄位，DB 再驗員工身分、公司、日期、截止時間與本人訂單。私有交接包另含 167 ACL／RLS 收斂、精確 rollback 與全程 ROLLBACK 的單檔 drill。新增 PGlite、Edge、前端契約及突變測試；commit hash 不適用（本工作單明禁 commit）。正式環境尚未驗收，狀態不得視為已部署。
