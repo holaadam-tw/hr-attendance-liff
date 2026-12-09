@@ -203,8 +203,8 @@ export const SELF_RPC_SPECS: Record<string, SelfRpcSpec> = {
     p_order_date: p('date', true),
     p_action: p('text', true, { maxLength: 20, allowed: ['order', 'modify', 'cancel'] }),
     p_is_vegetarian: p('boolean', true),
-    p_special_requirements: p('text', true, { nullable: true, maxLength: 500 }),
-    p_notes: p('text', true, { nullable: true, maxLength: 500 }),
+    p_special_requirements: p('text', true, { nullable: true, maxLength: 500, allowEmpty: true }),
+    p_notes: p('text', true, { nullable: true, maxLength: 500, allowEmpty: true }),
   })] },
 }
 
