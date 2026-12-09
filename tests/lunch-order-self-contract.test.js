@@ -95,6 +95,18 @@ function extractFunction(source, name) {
     && rpc.body.p_line_user_id === LINE && rpc.body.p_company_id === COMPANY
     && !Object.hasOwn(rpc.body, 'p_employee_id'), JSON.stringify(rpc?.body));
 
+  // 12/9 事故回歸：前端 checkin／services 的訂購與修改都送 p_notes: ''，空字串必須放行
+  for (const [label, args] of [
+    ['打卡後訂便當（備註空字串）', { ...validArgs, p_notes: '' }],
+    ['便當頁修改（備註空字串）', { ...validArgs, p_action: 'modify', p_notes: '' }],
+    ['特殊需求空字串', { ...validArgs, p_special_requirements: '', p_notes: '' }],
+  ]) {
+    fake = fakeFetch();
+    response = await handler.handleLinePush(request(args), { fetch: fake.fetch, env });
+    check(`${label}回 200 並呼叫 verified`, response.status === 200
+      && fake.calls.some(call => call.url.endsWith('/rpc/lunch_order_self_save_verified')), String(response.status));
+  }
+
   const invalid = [
     ['不存在日期', { ...validArgs, p_order_date: '2026-02-30' }],
     ['日期不是字串', { ...validArgs, p_order_date: 20261209 }],
