@@ -678,6 +678,7 @@ let refreshTimer = null;
 let currentTab = 'daily';
 let currentWeekendPolicy = 'fixed';
 let monthHolidayMap = {};
+let monthLunchRange = null;   // 公司午休；午休不算請假時數（migration 170）
 let currentUserRole = null;
 let currentEmployeeId = null;
 let currentUserCanSchedule = false;
@@ -2006,7 +2007,7 @@ async function loadCompanyPolicyAndHolidays() {
         sb.from('system_settings')
             .select('key, value')
             .eq('company_id', companyId)
-            .in('key', ['default_weekend_work_start', 'default_weekend_work_end']),
+            .in('key', ['default_weekend_work_start', 'default_weekend_work_end', 'lunch_break_start', 'lunch_break_end']),
         // 118：holidays 有 RLS（anon 無政策），改走 get_company_holidays RPC（has_company_access 驗證）
         sb.rpc('get_company_holidays', {
             p_company_id: companyId,
@@ -2017,7 +2018,11 @@ async function loadCompanyPolicyAndHolidays() {
     ]);
 
     if (policyRes.status === 'fulfilled' && !policyRes.value.error && Array.isArray(policyRes.value.data)) {
-        const hasWeekendWork = policyRes.value.data.some(row => row && row.value !== null && row.value !== '' && row.value !== '""');
+        const settingOf = key => policyRes.value.data.find(row => row && row.key === key)?.value;
+        const lunchStart = monthLeaveTimeToMinutes(settingOf('lunch_break_start'));
+        const lunchEnd = monthLeaveTimeToMinutes(settingOf('lunch_break_end'));
+        monthLunchRange = lunchStart !== null && lunchEnd !== null && lunchEnd > lunchStart ? { start: lunchStart, end: lunchEnd } : null;
+        const hasWeekendWork = policyRes.value.data.some(row => row && row.key.startsWith('default_weekend_') && row.value !== null && row.value !== '' && row.value !== '""');
         currentWeekendPolicy = hasWeekendWork ? 'working' : 'fixed';
     } else {
         currentWeekendPolicy = 'fixed';
@@ -2075,7 +2080,12 @@ function monthLeaveAdjustedLateMinutes(checkInMinutes, dateString, leaves) {
         .map(leave => ({ start: monthLeaveTimeToMinutes(leave.leave_start_time), end: monthLeaveTimeToMinutes(leave.leave_end_time) }))
         .filter(range => range.start !== null && range.end !== null && range.end > range.start)
         .sort((a, b) => a.start - b.start)
-        .forEach(range => { if (range.start <= coveredUntil && range.end > coveredUntil) coveredUntil = range.end; });
+        .forEach(range => {
+            if (range.start > coveredUntil || range.end <= coveredUntil) return;
+            coveredUntil = range.end;
+            // 假單到午休開始（例 08:00–12:00）→ 午休結束才需到班
+            if (monthLunchRange && coveredUntil >= monthLunchRange.start && coveredUntil < monthLunchRange.end) coveredUntil = monthLunchRange.end;
+        });
     return Math.max(0, checkInMinutes - coveredUntil);
 }
 
@@ -2135,7 +2145,7 @@ function leaveChipTitle(r) {
     const name = leaveEmployeeName(r);
     const range = r.start_date === (r.end_date || r.start_date) ? r.start_date : r.start_date + ' ~ ' + (r.end_date || r.start_date);
     const statusLabel = r.status === 'pending' ? t('pendingShort') : t('approvedShort');
-    const daysLabel = (r.days || r.days === 0) ? ' ' + r.days + t('dayUnit') : '';
+    const daysLabel = (r.days || r.days === 0) ? ' ' + monthLeaveDaysOf(r) + t('dayUnit') : '';
     return name + ' ' + leaveTypeLabel(r.leave_type) + ' ' + leavePeriodLabel(r.leave_period) + daysLabel + ' ' + range + '（' + statusLabel + '）';
 }
 
@@ -2190,14 +2200,14 @@ function renderLeaveCalendar() {
         if (period === 'am' || period === 'pm') {
             leaveDayCount.set(name, (leaveDayCount.get(name) || 0) + 0.5);
         } else if (period === 'hourly') {
-            leaveDayCount.set(name, (leaveDayCount.get(name) || 0) + (Number(r.days) || 0));
+            leaveDayCount.set(name, (leaveDayCount.get(name) || 0) + monthLeaveDaysOf(r));
         }
     });
 
     // 圖例：員工 → 顏色（附本月請假天數）
     document.getElementById('leaveCalLegend').innerHTML = names.map(n => {
         const [bg, fg] = colorOf.get(n);
-        const days = Math.round((leaveDayCount.get(n) || 0) * 10) / 10;
+        const days = Math.round((leaveDayCount.get(n) || 0) * 100) / 100;
         return '<span class="leave-legend-chip" style="background:' + bg + ';color:' + fg + ';border-left-color:' + fg + ';">' + esc(n) + ' · ' + days + t('dayUnit') + '</span>';
     }).join('');
     document.getElementById('leaveCalSummary').textContent = names.length === 0
@@ -2237,11 +2247,19 @@ function monthLeaveHoursOf(l) {
     if (period === 'hourly') {
         const start = monthLeaveTimeToMinutes(l.leave_start_time);
         const end = monthLeaveTimeToMinutes(l.leave_end_time);
-        if (start !== null && end !== null && end > start) return Math.round(((end - start) / 60) * 100) / 100;
+        if (start !== null && end !== null && end > start) {
+            const lunch = monthLunchRange ? Math.max(0, Math.min(end, monthLunchRange.end) - Math.max(start, monthLunchRange.start)) : 0;
+            return Math.round(((end - start - lunch) / 60) * 100) / 100;
+        }
         return Number(l.leave_hours) || (Number(l.days) || 0) * 8;
     }
     if (period === 'am' || period === 'pm' || period === 'half_day') return 4;
     return (Number(l.days) || 0) * 8;
+}
+
+// 時數假天數到小數兩位（2 小時＝0.25 天）；其他假別沿用 DB days
+function monthLeaveDaysOf(l) {
+    return l.leave_period === 'hourly' ? Math.round(Math.round(monthLeaveHoursOf(l) * 60) * 10 / 48) / 100 : l.days;
 }
 
 function buildMonthLeaveHoursMap() {
@@ -2437,7 +2455,7 @@ function exportExcel() {
         XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), '月度統計');
         const leaveRows = (monthLeaveData || []).filter(r => leaveEmployeeName(r) && !isHiddenEmployeeName(leaveEmployeeName(r))).map(r => ({
             '員工': leaveEmployeeName(r), '假別': leaveTypeLabel(r.leave_type), '期間': leavePeriodLabel(r.leave_period),
-            '開始': r.start_date, '結束': r.end_date || r.start_date, '天數': r.days ?? '',
+            '開始': r.start_date, '結束': r.end_date || r.start_date, '天數': monthLeaveDaysOf(r) ?? '',
             '狀態': r.status === 'pending' ? '待審核' : '已核准'
         }));
         if (leaveRows.length > 0) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(leaveRows), '請假明細');

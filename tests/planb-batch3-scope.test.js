@@ -22,8 +22,8 @@ const deferred = ['log_checkin_failure', 'quick_check_in', 'quick_check_out_afte
 check('163 未建立任何第四批 wrapper', deferred.every(name => !migration.includes(`public.${name}_verified`)));
 const selfSpecSection = handler.slice(handler.indexOf('export const SELF_RPC_SPECS'), handler.indexOf('export function recipientKind'));
 check('第四批完成後 self_rpc 白名單精確納入五支函式', deferred.every(name => new RegExp(`\\b${name}\\s*:`).test(selfSpecSection)));
-check('既有 admin_rpc 白名單仍維持 29 支',
-  (handler.slice(handler.indexOf('export const ADMIN_RPC_SPECS'), handler.indexOf('const signature')).match(/^\s{2}\w+: \{ params:/gm) || []).length === 29);
+check('171 新增公司外出查詢後 admin_rpc 白名單為 30 支',
+  (handler.slice(handler.indexOf('export const ADMIN_RPC_SPECS'), handler.indexOf('const signature')).match(/^\s{2}\w+: \{ params:/gm) || []).length === 30);
 
 console.log(`\n結果：${pass} 通過，${fail} 失敗`);
 process.exitCode = fail ? 1 : 0;

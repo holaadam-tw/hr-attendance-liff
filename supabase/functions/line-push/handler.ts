@@ -83,6 +83,7 @@ export const ADMIN_RPC_SPECS: Record<string, AdminRpcSpec> = {
   get_checkin_failures: { params: { p_company_id: p('uuid'), p_days: p('integer', false, { min: 1, max: 3650 }) } },
   get_company_daily_attendance: { params: { p_company_id: p('uuid'), p_date: p('date', true) } },
   get_company_holidays: { params: { p_company_id: p('uuid'), p_from: p('date', true), p_to: p('date', true) } },
+  get_company_outings: { params: { p_company_id: p('uuid'), p_from: p('date', true), p_to: p('date', true) } },
   get_company_leave_requests: { params: { p_company_id: p('uuid'), p_from: p('date'), p_to: p('date'), p_statuses: p('text[]'), p_employee_id: p('uuid'), p_limit: p('integer', false, { min: 1, max: 5000 }) } },
   get_company_leave_requests_for_audit: { params: { p_company_id: p('uuid'), p_from: p('date', true), p_to: p('date', true), p_include_pending: p('boolean') } },
   get_company_monthly_attendance: { params: { p_company_id: p('uuid'), p_year: p('integer', true, { min: 2000, max: 2100 }), p_month: p('integer', true, { min: 1, max: 12 }) } },
@@ -111,6 +112,13 @@ const signature = (params: Record<string, AdminRpcParamSpec>): AdminRpcSpec => (
 // be checked per signature. If any overload has p_company_id, self_rpc requires
 // the payload company and therefore selects the company-scoped overload.
 export const SELF_RPC_SPECS: Record<string, SelfRpcSpec> = {
+  attendance_outing_punch: { signatures: [signature({
+    p_company_id: p('uuid', true),
+    p_action: p('text', true, { maxLength: 10, allowed: ['out', 'return'] }),
+    p_photo_url: p('text', true, { nullable: true, maxLength: 500, selfiesUrl: true }),
+    p_latitude: p('number', true, { nullable: true, min: -90, max: 90 }),
+    p_longitude: p('number', true, { nullable: true, min: -180, max: 180 }),
+  })] },
   count_fw_trackpoints: { signatures: [signature({ p_trip_id: p('uuid', true) })] },
   get_company_leave_overlap: { signatures: [signature({
     p_company_id: p('uuid', true), p_from: p('date', true), p_to: p('date', true),
@@ -129,6 +137,9 @@ export const SELF_RPC_SPECS: Record<string, SelfRpcSpec> = {
   get_my_leave_requests: { signatures: [signature({
     p_company_id: p('uuid', true), p_from: p('date'), p_to: p('date'), p_statuses: p('text[]'),
     p_limit: p('integer', false, { min: 1, max: 1000 }),
+  })] },
+  get_my_outings: { signatures: [signature({
+    p_company_id: p('uuid', true), p_from: p('date', true), p_to: p('date', true),
   })] },
   get_my_overtime_requests: { signatures: [signature({ p_limit: p('integer', false, { min: 1, max: 100 }) })] },
   get_my_payslip: { signatures: [signature({
@@ -247,6 +258,8 @@ const RPC_MIGRATION: Record<string, string> = {
   ...Object.fromEntries(Object.keys(SELF_RPC_SPECS).map((fn) => [`${fn}_verified`, '163'])),
   ...Object.fromEntries(PUNCH_SELF_RPC_NAMES.map((fn) => [`${fn}_verified`, '164'])),
   lunch_order_self_save_verified: '166',
+  attendance_outing_punch_verified: '171', get_my_outings_verified: '171',
+  get_company_outings_verified: '171', kiosk_outing_punch_verified: '171',
 }
 
 async function callRpc(deps: Deps, fn: string, args: Record<string, unknown>): Promise<{ ok: boolean; data: any; missing?: string }> {
@@ -478,7 +491,7 @@ const VERIFIED_ACTIONS = [
   // 136：薪酬密碼改在伺服器端比對（DB 只存 bcrypt 雜湊），成功回短效 unlock_token
   'payroll_unlock',
   // 142：公務機（身分＝平板登入的公務機 LINE 帳號；前端報的 kiosk LINE ID 一律不採信）
-  'kiosk_get_company', 'kiosk_lookup', 'kiosk_check_in', 'kiosk_leave', 'kiosk_makeup', 'kiosk_lunch', 'kiosk_lunch_status', 'kiosk_lunch_default',
+  'kiosk_get_company', 'kiosk_lookup', 'kiosk_check_in', 'kiosk_outing', 'kiosk_leave', 'kiosk_makeup', 'kiosk_lunch', 'kiosk_lunch_status', 'kiosk_lunch_default',
   // 153：管理員代員工請假（公司必填；不可歸類為公務機動作）
   'admin_proxy_leave',
   // 154：管理員補訂當天便當（公司必填；日期只由 DB 決定）
@@ -490,7 +503,7 @@ const VERIFIED_ACTIONS = [
   'salary_setting_upsert', 'payroll_save', 'leave_review',
   'admin_rpc', 'self_rpc',
 ] as const
-const KIOSK_ACTIONS: readonly string[] = ['kiosk_get_company', 'kiosk_lookup', 'kiosk_check_in', 'kiosk_leave', 'kiosk_makeup', 'kiosk_lunch', 'kiosk_lunch_status', 'kiosk_lunch_default']
+const KIOSK_ACTIONS: readonly string[] = ['kiosk_get_company', 'kiosk_lookup', 'kiosk_check_in', 'kiosk_outing', 'kiosk_leave', 'kiosk_makeup', 'kiosk_lunch', 'kiosk_lunch_status', 'kiosk_lunch_default']
 export const MAX_BATCH_SETTINGS = 30
 export const MAX_BATCH_REVIEWS = 50
 export const MAX_BATCH_SCHEDULES = 400
@@ -835,6 +848,32 @@ async function handleVerifiedAction(body: any, deps: Deps): Promise<Response> {
     if (lat === undefined || lng === undefined) return badRequest('定位資料不正確')
     return rpcResult(await callRpc(deps, 'kiosk_check_in_verified', {
       p_line_user_id: lineUserId, p_employee_id: employeeId, p_action: kioskAction,
+      p_photo_url: photoUrl, p_latitude: lat, p_longitude: lng,
+    }), withResult)
+  }
+  if (action === 'kiosk_outing') {
+    const allowed = ['action', 'liff_access_token', 'employee_id', 'outing_action', 'photo_url', 'latitude', 'longitude']
+    const employeeId = uuidOrNull(body.employee_id)
+    const outingAction = body.outing_action === 'out' || body.outing_action === 'return' ? body.outing_action : null
+    if (!onlyKeys(body, allowed) || !employeeId || !outingAction) return badRequest('外出打卡資料不正確')
+    const photoPrefix = `${deps.env('SUPABASE_URL') || ''}/storage/v1/object/public/selfies/`
+    let photoUrl: string | null = null
+    if (body.photo_url != null && body.photo_url !== '') {
+      if (typeof body.photo_url !== 'string' || body.photo_url.length > 500 || !deps.env('SUPABASE_URL') || !body.photo_url.startsWith(photoPrefix)) {
+        return badRequest('照片網址不正確')
+      }
+      photoUrl = body.photo_url
+    }
+    const coord = (v: unknown, max: number): number | null | undefined => {
+      if (v == null || v === '') return null
+      const n = typeof v === 'number' ? v : NaN
+      return Number.isFinite(n) && Math.abs(n) <= max ? n : undefined
+    }
+    const lat = coord(body.latitude, 90)
+    const lng = coord(body.longitude, 180)
+    if (lat === undefined || lng === undefined) return badRequest('定位資料不正確')
+    return rpcResult(await callRpc(deps, 'kiosk_outing_punch_verified', {
+      p_line_user_id: lineUserId, p_employee_id: employeeId, p_action: outingAction,
       p_photo_url: photoUrl, p_latitude: lat, p_longitude: lng,
     }), withResult)
   }

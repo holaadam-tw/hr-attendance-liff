@@ -7,7 +7,7 @@
     <title>📊 查詢記錄 - 員工服務中心</title>
     <script src="https://static.line-scdn.net/liff/edge/versions/2.31.0/sdk.js" integrity="sha384-T6WhT96rkehAFkTtmiRZ60sehxj4zgbifvzi7oGH792T3NN++f2rCvyb/WrHAz2D" crossorigin="anonymous"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.js" integrity="sha384-Rj26LVGvoeRVR6+mwQmFfcR3QOBEwT+ZmuCWpuiqeTzJpCs0ER4ITAWGb4Hiy3Ok" crossorigin="anonymous"></script>
-<script src="i18n.js?v=20261128-planb164"></script>
+<script src="i18n.js?v=20261215-outing171"></script>
     <link rel="stylesheet" href="style.css">
     <style>
         .att-nav { display: flex; align-items: center; justify-content: center; gap: 16px; margin-bottom: 16px; }
@@ -345,7 +345,7 @@
         </div>
     </div>
 
-<script src="common.js?v=20261207-lunch166"></script>
+<script src="common.js?v=20261215-outing171"></script>
     <script>
         // === 全域錯誤監控 ===
         window._errLogCount = 0; window._errLogResetTs = 0;
@@ -371,7 +371,7 @@
         };
         let attYear = new Date().getFullYear();
         let attMonth = new Date().getMonth();
-        let attData = [], lvData = [], makeupRequests = [];
+        let attData = [], lvData = [], outingData = [], makeupRequests = [];
         let makeupGuidanceScopeReady = false;
         let makeupGuidanceDayStatuses = {};
 
@@ -814,9 +814,9 @@
             const ld = new Date(attYear, attMonth+1, 0).getDate();
             const me = `${attYear}-${String(attMonth+1).padStart(2,'0')}-${ld}`;
 
-            let attResult, lvResult;
+            let attResult, lvResult, outingResult;
             try {
-                [attResult, lvResult] = await Promise.all([
+                [attResult, lvResult, outingResult] = await Promise.all([
                     callSelfRpc('get_monthly_attendance', { p_year: attYear, p_month: attMonth+1 }),
                     callSelfRpc('get_my_leave_requests', {
                         p_company_id: window.currentCompanyId,
@@ -824,12 +824,19 @@
                         p_to: me,
                         p_statuses: ['approved'],
                         p_limit: 1000
-                    })
+                    }),
+                    callSelfRpc('get_my_outings', {
+                        p_company_id: window.currentCompanyId,
+                        p_from: ms,
+                        p_to: me
+                    }).catch(error => ({ data: null, error }))
                 ]);
-            } catch(e) { console.error('考勤查詢錯誤:', e); attResult = { data: null }; lvResult = { data: null }; }
+            } catch(e) { console.error('考勤查詢錯誤:', e); attResult = { data: null }; lvResult = { data: null }; outingResult = { data: null }; }
             if (attResult.error) console.error('[考勤] RPC 錯誤:', attResult.error);
             attData = attResult.data || [];
             lvData = lvResult?.data || [];
+            if (outingResult?.error) console.error('[外出憑證] RPC 錯誤（不影響考勤月曆）:', outingResult.error);
+            outingData = outingResult?.error ? [] : (outingResult?.data || []);
             console.log('[考勤] attData:', attData.length, '筆, lvData:', lvData.length, '筆', attData);
 
             renderAttCal();
@@ -906,6 +913,7 @@
             for (let d=1; d<=dim; d++) {
                 const ds = `${attYear}-${String(attMonth+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
                 const info = getStatus(ds);
+                info.outings = outingData.filter(item => String(item.work_date).substring(0, 10) === ds);
                 const el = document.createElement('div');
                 let cls = 'att-day';
                 if (info.s==='ok') { cls+=' s-ok'; cOk++; }
@@ -924,7 +932,7 @@
                 const bc = {ok:'background:#D1FAE5;color:#059669;',late:'background:#FFEDD5;color:#EA580C;',early:'background:#FFEDD5;color:#EA580C;',leave:'background:#DBEAFE;color:#2563EB;',absent:'background:#FEE2E2;color:#DC2626;',missing_in:'background:#FEE2E2;color:#DC2626;',missing_out:'background:#FEE2E2;color:#DC2626;',off:'color:#94A3B8;'}[info.s] || '';
                 el.innerHTML = `<span class="day-num">${d}</span>${info.l?`<span class="day-badge" style="${bc}">${info.l}</span>`:''}${info.att&&info.att.total_work_hours?`<span class="day-sub">${parseFloat(info.att.total_work_hours).toFixed(1)}h</span>`:''}`;
 
-                if (info.s!=='future' && info.s!=='off') el.onclick = () => showDetail(ds, info);
+                if ((info.s!=='future' && info.s!=='off') || info.outings.length) el.onclick = () => showDetail(ds, info);
                 grid.appendChild(el);
             }
 
@@ -966,11 +974,24 @@
             if (info.lv) {
                 r += `<div class="adr"><span style="color:var(--gray)">${escapeHTML(tEmployee('leaveType'))}</span><b style="color:#2563EB">${escapeHTML(leaveTypeLabel(info.lv.leave_type, true))}</b></div>`;
                 const leaveUnitText = info.lv.leave_period === 'hourly' && window.getLeaveHoursForAudit?.(info.lv)
-                    ? `${escapeHTML(window.formatLeaveTimeRange?.(info.lv) ? `${window.formatLeaveTimeRange(info.lv)} · ` : '')}${escapeHTML(String(window.getLeaveHoursForAudit(info.lv)))} ${escapeHTML(tEmployee('hourUnit'))}`
+                    ? `${escapeHTML(window.formatLeaveTimeRange?.(info.lv) ? `${window.formatLeaveTimeRange(info.lv)} · ` : '')}${escapeHTML(window.formatLeaveDuration(window.getHourlyLeaveMinutes(info.lv) ?? window.getLeaveHoursForAudit(info.lv) * 60))}`
                     : escapeHTML(leavePeriodLabel(info.lv.leave_period));
                 r += `<div class="adr"><span style="color:var(--gray)">${escapeHTML(tEmployee('leavePeriod'))}</span><b>${leaveUnitText}</b></div>`;
-                r += `<div class="adr"><span style="color:var(--gray)">${escapeHTML(tEmployee('leaveDeductDays'))}</span><b>${info.lv.days||1} ${escapeHTML(tEmployee('dayUnit'))}</b></div>`;
+                r += `<div class="adr"><span style="color:var(--gray)">${escapeHTML(tEmployee('leaveDeductDays'))}</span><b>${window.getHourlyLeaveDays?.(info.lv) ?? (info.lv.days||1)} ${escapeHTML(tEmployee('dayUnit'))}</b></div>`;
                 if (info.lv.reason) r += `<div class="adr"><span style="color:var(--gray)">${escapeHTML(tEmployee('leaveReason'))}</span><b>${escapeHTML(info.lv.reason)}</b></div>`;
+            }
+            if (Array.isArray(info.outings) && info.outings.length) {
+                r += '<div style="margin-top:12px;padding:10px;border-radius:10px;background:#F0F9FF;border:1px solid #7DD3FC;"><b style="color:#0369A1;">🚶 外出／返回憑證</b>';
+                info.outings.forEach(item => {
+                    const outTime = formatOutingTime(item.out_at);
+                    const returnTime = item.return_at ? formatOutingTime(item.return_at) : '尚未返回';
+                    const minutes = item.minutes == null ? '' : ` · ${Number(item.minutes)} 分`;
+                    r += `<div style="margin-top:7px;color:#334155;font-size:13px;">${outTime} ～ ${returnTime}${minutes}`;
+                    if (isAllowedSelfiesPublicUrl(item.out_photo_url)) r += ` · <a href="${escapeHTML(item.out_photo_url)}" target="_blank" rel="noopener">外出照片</a>`;
+                    if (isAllowedSelfiesPublicUrl(item.return_photo_url)) r += ` · <a href="${escapeHTML(item.return_photo_url)}" target="_blank" rel="noopener">返回照片</a>`;
+                    r += '</div>';
+                });
+                r += '</div>';
             }
             if (info.s==='absent') r += `<div class="adr"><span style="color:#DC2626">說明</span><b style="color:#DC2626">未打卡且無請假紀錄</b></div>`;
             if (info.s === 'missing_in' || info.s === 'missing_out') {
@@ -994,6 +1015,17 @@
             document.getElementById('adRows').innerHTML = r;
             card.classList.add('show');
             card.scrollIntoView({ behavior:'smooth', block:'nearest' });
+        }
+
+        function formatOutingTime(value) {
+            if (!value) return '-';
+            try { return new Date(value).toLocaleTimeString('zh-TW', { timeZone:'Asia/Taipei', hour:'2-digit', minute:'2-digit', hour12:false }); }
+            catch (_) { return '-'; }
+        }
+
+        function isAllowedSelfiesPublicUrl(value) {
+            const prefix = `${CONFIG.SUPABASE_URL}/storage/v1/object/public/selfies/`;
+            return typeof value === 'string' && value.startsWith(prefix);
         }
 
         // ===== 日期選取即時衝突檢查 =====
@@ -1027,17 +1059,18 @@
                 const startMinutes = window.leaveTimeToMinutes?.(startTime);
                 const endMinutes = window.leaveTimeToMinutes?.(endTime);
                 const preview = document.getElementById('leaveHoursPreview');
-                if (startMinutes === null || endMinutes === null || endMinutes - startMinutes < 60) {
+                if (startMinutes === null || endMinutes === null || window.netMinutesExcludingLunch(startMinutes, endMinutes) < 60) {
                     if (preview) preview.textContent = '請填寫正確的開始與結束時間。';
                     warn.style.display = 'block';
                     warn.style.background = '#FEF2F2';
                     warn.style.color = '#DC2626';
-                    warn.innerHTML = '❌ 時數假結束時間必須晚於開始時間，且至少 1 小時。';
+                    warn.innerHTML = '❌ 時數假結束時間必須晚於開始時間，且扣除午休後至少 1 小時。';
                     if (btn) { btn.disabled = true; btn.style.opacity = '0.5'; }
                     return;
                 }
-                const hours = Math.round(((endMinutes - startMinutes) / 60) * 100) / 100;
-                if (preview) preview.textContent = `系統將自動計算為 ${hours} 小時（${Math.round((hours / 8) * 10000) / 10000} 天）。`;
+                const netMinutes = window.netMinutesExcludingLunch(startMinutes, endMinutes);
+                const lunchMinutes = endMinutes - startMinutes - netMinutes;
+                if (preview) preview.textContent = `請假時數：${window.formatLeaveDuration(netMinutes)}，計 ${Math.round((netMinutes * 10) / 48) / 100} 天${lunchMinutes > 0 ? `（已扣除午休 ${lunchMinutes} 分）` : ''}。`;
             }
 
             warn.style.display = 'block';

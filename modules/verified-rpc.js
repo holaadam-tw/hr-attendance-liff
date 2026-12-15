@@ -7,9 +7,11 @@
     if (typeof global.callVerifiedRpc === 'function' && typeof global.callSelfRpc === 'function') return;
 
     const SELF_RPC_COMPANY_FNS = new Set([
+        'attendance_outing_punch',
         'get_company_leave_overlap',
         'get_leave_history',
         'get_my_leave_requests',
+        'get_my_outings',
         'get_my_makeup_requests',
         'lunch_order_self_save',
         'log_checkin_failure',

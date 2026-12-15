@@ -118,6 +118,9 @@ export async function exportReport(type) {
                 return r;
             };
 
+            const leavesByEmp = new Map();
+            (lvRes.data || []).forEach(l => leavesByEmp.set(l.employee_id, [...(leavesByEmp.get(l.employee_id) || []), l]));
+
             (attRes.data || []).forEach(a => {
                 const r = pick(a.employee_id, a.employees);
                 const inMin = twMinutes(a.check_in_time);
@@ -133,7 +136,9 @@ export async function exportReport(type) {
                 // 就是加班（另計一欄），不可併進正常工時，否則晚打卡的人會被多算薪水。
                 if (inMin !== null && outMin !== null) {
                     const effOut = Math.min(outMin, SHIFT_END_MIN);
-                    if (effOut > inMin) r.normalH += (effOut - inMin - lunchOverlapMin(inMin, effOut)) / 60;
+                    // 已核准的時數假不算工時（午休已扣，不重複扣）
+                    if (effOut > inMin) r.normalH += (effOut - inMin - lunchOverlapMin(inMin, effOut)
+                        - window.getLeaveOverlapMinutes(leavesByEmp.get(a.employee_id), String(a.date).slice(0, 10), inMin, effOut)) / 60;
                 }
                 if (inMin !== null && outMin === null) r.noOut++;
                 if (outMin !== null && outMin >= OT_AFTER_MIN) { r.otC++; r.otH += (outMin - OT_START_MIN) / 60; }
@@ -150,7 +155,7 @@ export async function exportReport(type) {
                 const d = l.leave_period === 'hourly' ? 0
                     : (l.leave_period === 'am' || l.leave_period === 'pm') ? 0.5
                         : Number(l.days || 0) * ratio;
-                const h = l.leave_period === 'hourly' ? Number(l.leave_hours || 0) * ratio : 0;
+                const h = l.leave_period === 'hourly' ? window.getLeaveHoursForAudit(l) * ratio : 0;
                 if (l.leave_type === 'annual') { r.annualD += d; r.annualH += h; }
                 else { r.otherD += d; r.otherH += h; }
             });
@@ -186,12 +191,12 @@ export async function exportReport(type) {
             if (error) throw error;
             const tm = { annual: '特休', sick: '病假', personal: '事假', compensatory: '補休', maternity: '產假', marriage: '婚假', bereavement: '喪假' };
             const periodLabel = (r) => {
-                if (r.leave_period === 'hourly') return `${r.leave_hours || 0} 小時`;
+                if (r.leave_period === 'hourly') return `${window.getLeaveHoursForAudit(r)} 小時`;
                 const periodMap = { full_day: '全日', am: '上午半天', pm: '下午半天' };
                 return periodMap[r.leave_period || 'full_day'] || '全日';
             };
             rows.push(['工號', '姓名', '部門', '假別', '時段', '開始', '結束', '天數', '原因', '狀態', '拒絕原因']);
-            (data || []).forEach(r => rows.push([r.employees?.employee_number, r.employees?.name, r.employees?.department, tm[r.leave_type] || r.leave_type, periodLabel(r), r.start_date, r.end_date, r.days || 1, r.reason || '', r.status, r.rejection_reason || '']));
+            (data || []).forEach(r => rows.push([r.employees?.employee_number, r.employees?.name, r.employees?.department, tm[r.leave_type] || r.leave_type, periodLabel(r), r.start_date, r.end_date, window.getHourlyLeaveDays(r) ?? (r.days || 1), r.reason || '', r.status, r.rejection_reason || '']));
             fn = `請假報表_${ms}.csv`;
         } else if (type === 'overtime') {
             // 改走 RPC（migration 109）。RPC 內固定 ORDER BY ot_date DESC, created_at DESC，

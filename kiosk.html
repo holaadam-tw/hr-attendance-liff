@@ -7,7 +7,7 @@
     <title>公務機打卡</title>
     <script src="https://static.line-scdn.net/liff/edge/versions/2.31.0/sdk.js" integrity="sha384-T6WhT96rkehAFkTtmiRZ60sehxj4zgbifvzi7oGH792T3NN++f2rCvyb/WrHAz2D" crossorigin="anonymous"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.js" integrity="sha384-Rj26LVGvoeRVR6+mwQmFfcR3QOBEwT+ZmuCWpuiqeTzJpCs0ER4ITAWGb4Hiy3Ok" crossorigin="anonymous"></script>
-<script src="i18n.js?v=20261127-defaultlunch"></script>
+<script src="i18n.js?v=20261215-outing171"></script>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #0F172A; color: #fff; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; -webkit-user-select: none; user-select: none; }
@@ -42,7 +42,11 @@
         .action-btn { flex: 1; padding: 18px 12px; border: none; border-radius: 14px; font-size: 17px; font-weight: 900; cursor: pointer; font-family: inherit; }
         .btn-checkin { background: linear-gradient(135deg, #059669, #10B981); color: #fff; }
         .btn-checkout { background: linear-gradient(135deg, #7C3AED, #8B5CF6); color: #fff; }
-        .btn-checkin:active, .btn-checkout:active { transform: scale(0.97); }
+        .btn-outing { background:linear-gradient(135deg,#0284C7,#0EA5E9);color:#fff; }
+        .btn-return { background:linear-gradient(135deg,#D97706,#F59E0B);color:#fff; }
+        .outing-action-buttons { display:flex;gap:10px;margin:-4px 0 10px; }
+        .outing-action-buttons .action-btn { padding:12px 8px;font-size:15px;border-radius:12px; }
+        .btn-checkin:active, .btn-checkout:active, .btn-outing:active, .btn-return:active { transform: scale(0.97); }
         .btn-cancel { width: 100%; padding: 14px; background: #334155; border: 2px solid #475569; border-radius: 14px; color: #94A3B8; font-size: 14px; font-weight: 700; cursor: pointer; font-family: inherit; }
         .kiosk-lunch-entry { display:none; width:100%; min-height:58px; margin:-2px 0 10px; padding:14px 12px; border:2px solid #F59E0B; border-radius:14px; background:linear-gradient(135deg,#92400E,#B45309); color:#FFF7ED; font-size:18px; font-weight:900; font-family:inherit; cursor:pointer; }
         .kiosk-lunch-entry:active { transform:scale(0.98); }
@@ -87,6 +91,7 @@
             .camera-section video { height: min(30vh, 210px); }
             .photo-btn { padding: 15px; font-size: 16px; }
             .action-btn { padding: 15px 10px; font-size: 15px; }
+            .outing-action-buttons .action-btn { padding:10px 7px;font-size:14px;min-height:42px; }
         }
 
         .hidden { display: none !important; }
@@ -142,10 +147,14 @@
                 <canvas id="kioskCanvas" style="display:none;"></canvas>
                 <input type="file" id="kioskCaptureInput" accept="image/jpeg,image/png" capture="user" style="display:none">
             </div>
-            <div id="photoStatus" class="photo-status" data-i18n="photoDone">✅ 已拍照，請再按「上班打卡」或「下班打卡」才會送出。</div>
+            <div id="photoStatus" class="photo-status" data-i18n="photoDone">✅ 已拍照，請再按「上班打卡」、「下班打卡」、「外出」或「返回」才會送出。</div>
             <div class="action-buttons" id="actionBtns" style="display:none;">
                 <button class="action-btn btn-checkin" onclick="doCheckin('check_in')">☀️ <span data-i18n="checkIn">上班打卡</span></button>
                 <button class="action-btn btn-checkout" onclick="doCheckin('check_out')">🌙 <span data-i18n="checkOut">下班打卡</span></button>
+            </div>
+            <div class="outing-action-buttons" id="outingActionBtns" style="display:none;">
+                <button class="action-btn btn-outing" onclick="doOutingPunch('out')">🚶 <span data-i18n="outingPunch">外出</span></button>
+                <button class="action-btn btn-return" onclick="doOutingPunch('return')">↩️ <span data-i18n="returnPunch">返回</span></button>
             </div>
             <button id="kioskLunchEntry" class="kiosk-lunch-entry" onclick="openKioskLunch()">🍱 <span data-i18n="kioskLunchEntry">訂便當／改便當</span></button>
             <div class="request-entry">
@@ -288,13 +297,17 @@
     function setActionButtonsBusy(isBusy) {
         const checkinBtn = document.querySelector('.btn-checkin');
         const checkoutBtn = document.querySelector('.btn-checkout');
-        [checkinBtn, checkoutBtn].forEach(btn => {
+        const outingBtn = document.querySelector('.btn-outing');
+        const returnBtn = document.querySelector('.btn-return');
+        [checkinBtn, checkoutBtn, outingBtn, returnBtn].forEach(btn => {
             if (!btn) return;
             btn.disabled = isBusy;
             btn.style.opacity = isBusy ? '0.5' : '1';
         });
         if (checkinBtn) checkinBtn.innerHTML = isBusy ? tk('processing') : '☀️ ' + tk('checkIn');
         if (checkoutBtn) checkoutBtn.innerHTML = isBusy ? tk('processing') : '🌙 ' + tk('checkOut');
+        if (outingBtn) outingBtn.innerHTML = isBusy ? tk('processing') : '🚶 ' + tk('outingPunch');
+        if (returnBtn) returnBtn.innerHTML = isBusy ? tk('processing') : '↩️ ' + tk('returnPunch');
     }
 
     async function getOptionalKioskPosition(timeoutMs = 2000) {
@@ -535,6 +548,7 @@
             (currentEmployee.employee_number || '') + ' · ' + (currentEmployee.department || '未分配');
         photoBlob = null;
         document.getElementById('actionBtns').style.display = 'none';
+        document.getElementById('outingActionBtns').style.display = 'none';
         document.getElementById('photoStatus').style.display = 'none';
         document.getElementById('photoBtn').textContent = tk('photoCaptured');
         document.getElementById('photoBtn').disabled = false;
@@ -740,6 +754,7 @@
         setActionButtonsBusy(false);
         const actionBtns = document.getElementById('actionBtns');
         actionBtns.style.display = 'flex';
+        document.getElementById('outingActionBtns').style.display = 'flex';
         actionBtns.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
 
@@ -804,6 +819,68 @@
                 setActionButtonsBusy(false);
             }
         }
+    }
+
+    async function doOutingPunch(action) {
+        if (isPunching) return;
+        if (!currentEmployee || !currentEmployee.employee_id) {
+            showError(tk('employeeNotLoaded'));
+            return;
+        }
+        isPunching = true;
+        setActionButtonsBusy(true);
+        try {
+            let photoUrl = null;
+            if (photoBlob) {
+                const fileName = `kiosk_${currentEmployee.employee_number}_${Date.now()}.jpg`;
+                const { error: upErr } = await sb.storage.from('selfies').upload(fileName, photoBlob);
+                if (!upErr) {
+                    const { data: urlData } = sb.storage.from('selfies').getPublicUrl(fileName);
+                    photoUrl = urlData?.publicUrl || null;
+                }
+            }
+            let lat = null, lng = null;
+            const pos = await getOptionalKioskPosition(2000);
+            if (pos) { lat = pos.coords.latitude; lng = pos.coords.longitude; }
+            const r = await callVerifiedAction('kiosk_outing', {
+                employee_id: currentEmployee.employee_id,
+                outing_action: action,
+                photo_url: photoUrl,
+                latitude: lat,
+                longitude: lng
+            });
+            if (r.code === 'relogin_redirect') return;
+            const data = r.ok ? r.data?.result : null;
+            if (!data?.success) {
+                showError(formatKioskError(r.ok ? data?.error : r.message));
+                return;
+            }
+            showOutingResult(data);
+        } catch (error) {
+            showError(formatKioskError(error.message || '外出打卡失敗，請重試'));
+        } finally {
+            isPunching = false;
+            if (!document.getElementById('stepEmployee').classList.contains('hidden')) setActionButtonsBusy(false);
+        }
+    }
+
+    function showOutingResult(data) {
+        stopCamera();
+        document.getElementById('stepEmployee').classList.add('hidden');
+        document.getElementById('stepResult').classList.remove('hidden');
+        const isReturn = data.type === 'return';
+        document.getElementById('resultIcon').textContent = isReturn ? '↩️' : '🚶';
+        document.getElementById('resultName').textContent = data.name || currentEmployee?.name || '';
+        document.getElementById('resultMsg').textContent = isReturn ? tk('returnPunchSuccess') : tk('outingPunchSuccess');
+        document.getElementById('resultLunchChange').style.display = 'none';
+        resultLunchChoice = null;
+        const sourceTime = isReturn ? data.return_at : data.out_at;
+        document.getElementById('resultTime').textContent = sourceTime
+            ? new Date(sourceTime).toLocaleTimeString('zh-TW', { timeZone:'Asia/Taipei', hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:false })
+            : new Date().toLocaleTimeString('zh-TW', { timeZone:'Asia/Taipei', hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:false });
+        const hint = data.leave_status === 'none' ? tk('outingNoLeaveHint')
+            : data.leave_status === 'pending' ? tk('outingPendingLeaveHint') : '';
+        startResultCountdown(5, hint);
     }
 
     // ===== 結果畫面 =====

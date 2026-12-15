@@ -21,6 +21,7 @@ const SUITES = [
   { name: '上班待審仍可下班', file: 'pending-checkout.test.js' },
   { name: '補打卡日期與時間導引', file: 'makeup-punch-guidance.test.js' },
   { name: '時數假與缺時稽核', file: 'leave-time-attendance-audit.test.js' },
+  { name: '時數假扣午休／兩位小數天數（170）', file: 'hourly-leave-net-lunch.pglite.test.js' },
   { name: '同時請假警告門檻', file: 'concurrent-leave-advisory.test.js' },
   { name: '請假重疊防呆與天數觸發器', file: 'leave-overlap-guard.test.js' },
   { name: '公司假日與缺工分鐘', file: 'holidays-missing-minutes.test.js' },
@@ -99,6 +100,9 @@ const SUITES = [
   { name: '165 打卡試點開關只限管理員（PGlite）', file: 'punch-rollout-admin-only.pglite.test.js' },
   { name: '166 便當訂單寫入改走 LINE 驗證（PGlite）', file: 'lunch-order-self-verified.pglite.test.js' },
   { name: '166 便當訂單寫入改走 LINE 驗證（Edge／前端契約）', file: 'lunch-order-self-contract.test.js' },
+  { name: '171 外出／返回資料庫與 ACL（PGlite）', file: 'attendance-outing.pglite.test.js' },
+  { name: '171 外出／返回 Edge 白名單', file: 'attendance-outing-edge.test.js' },
+  { name: '171 外出／返回前端與 360×640 Chromium', file: 'attendance-outing-frontend.test.js' },
 ];
 
 const results = [];

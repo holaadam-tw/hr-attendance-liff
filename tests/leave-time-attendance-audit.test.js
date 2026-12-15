@@ -29,6 +29,8 @@ function grab(source, name) {
 
 const helpers = new Function(`
   ${grab(commonSrc, 'leaveTimeToMinutes')}
+  ${grab(commonSrc, 'getLunchBreakMinutes')}
+  ${grab(commonSrc, 'netMinutesExcludingLunch')}
   ${grab(commonSrc, 'getLeaveHoursForAudit')}
   ${grab(commonSrc, 'getTaiwanMinutesFromTimestamp')}
   ${grab(commonSrc, 'getLeaveAdjustedLateMinutes')}

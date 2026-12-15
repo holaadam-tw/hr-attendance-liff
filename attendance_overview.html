@@ -249,6 +249,18 @@
                 </div>
             </div>
 
+            <!-- 外出／返回憑證（migration 171；查詢失敗不影響每日出勤主表） -->
+            <div id="outingCard" style="display:none;margin-bottom:16px;">
+                <div style="padding:14px 18px;background:#F0F9FF;border:2px solid #7DD3FC;border-radius:14px;">
+                    <div style="display:flex;align-items:center;gap:8px;">
+                        <span style="font-size:20px;">🚶</span>
+                        <span style="font-weight:800;font-size:14px;color:#075985;">外出／返回</span>
+                        <span id="outingCount" style="font-size:12px;font-weight:900;color:#0369A1;background:#E0F2FE;border-radius:999px;padding:3px 8px;"></span>
+                    </div>
+                    <div id="outingCardContent" style="margin-top:10px;display:grid;gap:8px;"></div>
+                </div>
+            </div>
+
             <!-- 篩選 -->
             <div class="filter-row">
                 <select id="filterDept" onchange="applyDailyFilter()">
@@ -470,8 +482,8 @@
         </div>
     </div>
 
-<script src="common.js?v=20261207-lunch166"></script>
-<script src="modules/verified-rpc.js?v=20261207-lunch166"></script>
+<script src="common.js?v=20261215-outing171"></script>
+<script src="modules/verified-rpc.js?v=20261215-outing171"></script>
     <script>
         let dailyData = [];
         let monthlyData = [];
@@ -519,6 +531,7 @@
             const d = new Date(dateStr + 'T00:00:00+08:00');
             document.getElementById('dailyDateLabel').textContent = '📅 ' + dateStr;
             document.getElementById('dailyDayLabel').textContent = dayNames[d.getDay()];
+            loadDailyOutings(dateStr);
 
             try {
                 // 下班定位距離與出勤資料並行載入（loadCheckoutDistances 內部自行吞錯，不會拖垮主流程）
@@ -558,6 +571,63 @@
                 const hb = document.getElementById('dailyHolidayBanner');
                 if (hb) hb.style.display = 'none';
             }
+        }
+
+        async function loadDailyOutings(dateStr) {
+            const card = document.getElementById('outingCard');
+            const content = document.getElementById('outingCardContent');
+            try {
+                const { data, error } = await callVerifiedRpc('get_company_outings', {
+                    p_company_id: window.currentCompanyId,
+                    p_from: dateStr,
+                    p_to: dateStr
+                });
+                if (error) throw error;
+                if (getDailyDate() !== dateStr) return;
+                const rows = Array.isArray(data) ? data : [];
+                if (!rows.length) {
+                    card.style.display = 'none';
+                    content.innerHTML = '';
+                    return;
+                }
+                document.getElementById('outingCount').textContent = `${rows.length} 筆`;
+                content.innerHTML = rows.map(renderOutingOverviewRow).join('');
+                card.style.display = 'block';
+            } catch (error) {
+                if (getDailyDate() !== dateStr) return;
+                card.style.display = 'block';
+                document.getElementById('outingCount').textContent = '載入失敗';
+                content.innerHTML = `<div style="color:#B91C1C;font-size:12px;">外出憑證載入失敗：${escapeHTML(error?.message || '')}</div>`;
+            }
+        }
+
+        function renderOutingOverviewRow(row) {
+            const outTime = fmtTime(row.out_at);
+            const returnTime = row.return_at ? fmtTime(row.return_at) : '—';
+            const minutes = row.minutes == null ? '—' : `${Number(row.minutes)} 分`;
+            const leaveLabel = row.leave_status === 'approved' ? '假單已核准'
+                : row.leave_status === 'pending' ? '假單待審' : '無假單';
+            const reminders = [];
+            if (row.no_leave) reminders.push('沒有請假單');
+            if (row.not_returned) reminders.push('還沒返回');
+            if (!row.out_photo_url) reminders.push('外出沒有照片');
+            if (row.return_at && !row.return_photo_url) reminders.push('返回沒有照片');
+            if (Number(row.late_return_minutes) > 0) reminders.push(`晚回 ${Number(row.late_return_minutes)} 分`);
+            if (Number(row.early_out_minutes) > 0) reminders.push(`提早離開 ${Number(row.early_out_minutes)} 分`);
+            const links = [];
+            if (isAllowedOutingPhoto(row.out_photo_url)) links.push(`<a href="${escapeHTML(row.out_photo_url)}" target="_blank" rel="noopener">外出照片</a>`);
+            if (isAllowedOutingPhoto(row.return_photo_url)) links.push(`<a href="${escapeHTML(row.return_photo_url)}" target="_blank" rel="noopener">返回照片</a>`);
+            return `<div style="padding:10px 12px;background:#fff;border:1px solid #BAE6FD;border-radius:10px;">
+                <div style="font-size:13px;font-weight:900;color:#0F172A;">${escapeHTML(row.employee_name || '')}${row.employee_number ? `（${escapeHTML(row.employee_number)}）` : ''}</div>
+                <div style="margin-top:5px;font-size:12px;color:#334155;">外出 ${escapeHTML(outTime)}　返回 ${escapeHTML(returnTime)}　${escapeHTML(minutes)}　<span style="color:#0369A1;font-weight:800;">${escapeHTML(leaveLabel)}</span></div>
+                ${reminders.length ? `<div style="margin-top:5px;font-size:12px;color:#B45309;font-weight:800;">⚠️ ${reminders.map(escapeHTML).join('／')}</div>` : ''}
+                ${links.length ? `<div style="margin-top:5px;font-size:12px;">📷 ${links.join(' · ')}</div>` : ''}
+            </div>`;
+        }
+
+        function isAllowedOutingPhoto(value) {
+            const prefix = `${CONFIG.SUPABASE_URL}/storage/v1/object/public/selfies/`;
+            return typeof value === 'string' && value.startsWith(prefix);
         }
 
         // ===== 假日（國定假日／補假／公司假日）=====

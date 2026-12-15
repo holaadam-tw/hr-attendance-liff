@@ -100,13 +100,13 @@ function makeHarness() {
   const handler = await import(pathToFileURL(handlerPath).href);
   const specs = handler.ADMIN_RPC_SPECS;
   const adminFns = Object.keys(specs);
-  check('後續批次擴充後 ADMIN_RPC_SPECS 仍恰為 29 支', adminFns.length === 29, String(adminFns.length));
+  check('171 新增公司外出查詢後 ADMIN_RPC_SPECS 恰為 30 支', adminFns.length === 30, String(adminFns.length));
 
   const direct = adminFns.filter(fn => new RegExp(`sb\\.rpc\\(\\s*['"]${fn}['"]`).test(html));
-  check('29 支 ADMIN_RPC_SPECS 在頁面直接 sb.rpc 為 0', direct.length === 0, direct.join(', '));
+  check('30 支 ADMIN_RPC_SPECS 在頁面直接 sb.rpc 為 0', direct.length === 0, direct.join(', '));
 
   const calls = [...html.matchAll(/callVerifiedRpc\(\s*['"]([^'"]+)['"]\s*,\s*\{([\s\S]*?)\}\s*\)/g)];
-  check('頁面共有 16 處 callVerifiedRpc', calls.length === 16, String(calls.length));
+  check('頁面共有 17 處 callVerifiedRpc（含外出憑證）', calls.length === 17, String(calls.length));
   const unknownFns = calls.map(m => m[1]).filter(fn => !Object.prototype.hasOwnProperty.call(specs, fn));
   check('所有 callVerifiedRpc 函式都在 Edge 白名單', unknownFns.length === 0, unknownFns.join(', '));
   for (const match of calls) {

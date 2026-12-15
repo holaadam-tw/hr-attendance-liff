@@ -12,7 +12,7 @@ import {
 
 import {
     loadAuditLogs, exportReport, initReportMonth
-} from './audit.js?v=20261128-planb162';
+} from './audit.js?v=20261215-leavehours170';
 
 import {
     showAddEmployeeModal, closeAddEmployeeModal, initEmployeeFormHandler,
@@ -39,7 +39,7 @@ import {
     loadStaffOverview, changeLeaveCal,
     resetLeaveCal, loadLeaveCal,
     clearLeaveState
-} from './leave.js?v=20261128-planb162';
+} from './leave.js?v=20261215-leavehours170';
 
 import {
     changeShiftWeek, resetShiftWeek, loadShiftMgr, cycleShift,
@@ -66,7 +66,7 @@ import {
     editInsBracket, saveInsBracket, deleteInsBracket, updateAllInsRates,
     switchPayTab,
     initAuditPage, loadAuditData
-} from './payroll.js?v=20261128-planb162';
+} from './payroll.js?v=20261215-leavehours170';
 
 import {
     loadRestaurantList, openRestaurantDetail, previewStoreOrder, openKDS,

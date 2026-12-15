@@ -28,6 +28,7 @@ let payrollAdjustments = {};   // { empId: { amount: 0, note: '' } }
 let payrollBrackets = [];
 let payrollIsPublished = false;
 let payrollScheduleMap = {};
+let payrollLeavesByEmployee = {};   // 已核准假單，計薪工時扣除中途請假用
 
 // 161：薪資／薪資設定一律經 Edge 驗證 LIFF 身分，再由 service_role 呼叫 verified wrapper。
 // 保留 Supabase RPC 的 { data, error } 外形，避免改動既有畫面錯誤與解鎖流程。
@@ -51,6 +52,9 @@ function calcLeaveOverlapDays(leave, rangeStart, rangeEnd) {
     if (overlapEnd < overlapStart) return 0;
     const overlapDays = Math.max(0, (overlapEnd - overlapStart) / 86400000 + 1);
     const originalDays = Math.max(1, (le - ls) / 86400000 + 1);
+    // 時數假由起訖分鐘精算：舊資料 days 只有一位小數（2 小時存成 0.3 天），直接用會多扣事假
+    const hourlyDays = typeof window !== 'undefined' ? window.getHourlyLeaveDays?.(leave) : null;
+    if (Number.isFinite(hourlyDays)) return hourlyDays;
     const storedDays = Number(leave.days);
     if (Number.isFinite(storedDays) && storedDays > 0) {
         return storedDays * (overlapDays / originalDays);
@@ -67,6 +71,7 @@ export function clearPayrollState() {
     payrollBrackets = [];
     payrollIsPublished = false;
     payrollScheduleMap = {};
+    payrollLeavesByEmployee = {};
 }
 
 // ===== Tab 切換 =====
@@ -940,6 +945,11 @@ export async function loadPayrollData() {
             attMap[a.employee_id].push(a);
         });
 
+        payrollLeavesByEmployee = {};
+        (leaveRes.data || []).forEach(l => {
+            (payrollLeavesByEmployee[l.employee_id] = payrollLeavesByEmployee[l.employee_id] || []).push(l);
+        });
+
         const leaveMap = {};
         (leaveRes.data || []).forEach(l => {
             if (!leaveMap[l.employee_id]) leaveMap[l.employee_id] = { total: 0, personal: 0 };
@@ -1100,7 +1110,20 @@ function calcLunchOverlapMs(effectiveStart, effectiveEnd, workDate) {
     return overlapMs;
 }
 
-function calcCappedWorkHours(attendance, schedMap) {
+// 已核准時數假與工作區間重疊的毫秒數；午休已另外扣除，這裡不重複扣
+function calcLeaveOverlapMs(effectiveStart, effectiveEnd, workDate, leaves) {
+    return (leaves || []).reduce((sum, leave) => {
+        if (leave.leave_period !== 'hourly' || String(leave.start_date || '').slice(0, 10) !== workDate) return sum;
+        const ls = buildTaipeiDateTime(workDate, leave.leave_start_time);
+        const le = buildTaipeiDateTime(workDate, leave.leave_end_time);
+        if (!ls || !le) return sum;
+        const s = ls > effectiveStart ? ls : effectiveStart;
+        const e = le < effectiveEnd ? le : effectiveEnd;
+        return e > s ? sum + (e - s) - calcLunchOverlapMs(s, e, workDate) : sum;
+    }, 0);
+}
+
+function calcCappedWorkHours(attendance, schedMap, leaves = []) {
     const rawHours = Number(attendance?.total_work_hours || 0);
     if (!attendance?.check_in_time || !attendance?.check_out_time) return rawHours;
 
@@ -1124,7 +1147,8 @@ function calcCappedWorkHours(attendance, schedMap) {
     if (effectiveEnd <= effectiveStart) return 0;
 
     const lunchMs = calcLunchOverlapMs(effectiveStart, effectiveEnd, workDate);
-    const cappedHours = (effectiveEnd.getTime() - effectiveStart.getTime() - lunchMs) / 3600000;
+    const leaveMs = calcLeaveOverlapMs(effectiveStart, effectiveEnd, workDate, leaves);
+    const cappedHours = (effectiveEnd.getTime() - effectiveStart.getTime() - lunchMs - leaveMs) / 3600000;
     return Math.max(0, Math.round(cappedHours * 100) / 100);
 }
 
@@ -1141,9 +1165,9 @@ function calcEmployeePayroll(emp, ss, atts, leaves, otHours, year, month, payrol
 
     const actualDays = atts.filter(a => a.check_in_time).length;
     const lateCount = atts.filter(a => a.is_late).length;
-    const totalWorkHours = atts.reduce((s, a) => s + calcCappedWorkHours(a, payrollScheduleMap), 0);
-    const leaveDays = leaves.total;
-    const personalLeaveDays = leaves.personal;
+    const totalWorkHours = atts.reduce((s, a) => s + calcCappedWorkHours(a, payrollScheduleMap, payrollLeavesByEmployee[emp.id]), 0);
+    const leaveDays = Math.round(leaves.total * 100) / 100;
+    const personalLeaveDays = Math.round(leaves.personal * 100) / 100;
     const expectedDays = (!skipAutoAbsence && expectedDaysOverride !== undefined && expectedDaysOverride !== null) ? expectedDaysOverride : (_ps.work_days_per_month || 22);
     const displayExpectedDays = skipAutoAbsence ? null : expectedDays;
 
