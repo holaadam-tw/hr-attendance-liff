@@ -162,8 +162,8 @@ const B1 = '20000000-0000-0000-0000-000000000007';
     check_in_time=now()-interval '5 hours',check_out_time=NULL WHERE employee_id='${E1}';
     DELETE FROM public.attendance_outings WHERE employee_id='${E1}';`);
   result = await phonePunch('U-A', C1, 'out');
-  let cross = await one(`SELECT work_date::text,out_at FROM public.attendance_outings WHERE employee_id=$1`, [E1]);
-  check('16 小時內跨夜班外出沿用 attendance.date', result.success && cross.work_date < new Date().toISOString().slice(0, 10), JSON.stringify(cross));
+  let cross = await one(`SELECT work_date::text,((now() AT TIME ZONE 'Asia/Taipei')::date-1)::text yesterday,out_at FROM public.attendance_outings WHERE employee_id=$1`, [E1]);
+  check('16 小時內跨夜班外出沿用 attendance.date', result.success && cross.work_date === cross.yesterday, JSON.stringify(cross));
   result = await phonePunch('U-A', C1, 'return');
   check('跨夜班可返回', result.success === true);
 
