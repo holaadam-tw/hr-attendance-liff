@@ -29,10 +29,9 @@ function leavePeriodLabel(period) {
 
 function leaveDurationLabel(request) {
     if (request?.leave_period === 'hourly') {
-        const hours = window.getLeaveHoursForAudit?.(request) || 0;
-        const hoursText = Number.isInteger(hours) ? String(hours) : hours.toFixed(1);
+        const minutes = window.getHourlyLeaveMinutes?.(request) ?? (window.getLeaveHoursForAudit?.(request) || 0) * 60;
         const range = window.formatLeaveTimeRange?.(request);
-        return `${range ? `${range} · ` : ''}${hoursText} 小時 · ${leavePeriodLabel('hourly')}`;
+        return `${range ? `${range} · ` : ''}${window.formatLeaveDuration(minutes)} · ${leavePeriodLabel('hourly')}`;
     }
     return `${request?.days || 1} 天 · ${leavePeriodLabel(request?.leave_period)}`;
 }
@@ -774,7 +773,7 @@ export async function loadLeaveCal() {
                 const emoji = typeEmoji[lv.leave_type] || '📝';
                 const pending = lv.status === 'pending' ? 'opacity:0.6;' : '';
                 const periodLabel = leavePeriodLabel(lv.leave_period);
-                bodyHtml += `<td style="text-align:center;background:${bg};border-bottom:1px solid #F1F5F9;${pending}font-size:10px;cursor:default;" title="${emp.name} ${lv.leave_type} ${periodLabel} ${lv.days || 1}天${lv.status === 'pending' ? ' (待審)' : ''}${over ? ' ⚠超過警告門檻' : ''}">${emoji}${lv.leave_period && lv.leave_period !== 'full_day' ? '<span style="font-size:9px;">半</span>' : ''}</td>`;
+                bodyHtml += `<td style="text-align:center;background:${bg};border-bottom:1px solid #F1F5F9;${pending}font-size:10px;cursor:default;" title="${emp.name} ${lv.leave_type} ${periodLabel} ${window.getHourlyLeaveDays?.(lv) ?? (lv.days || 1)}天${lv.status === 'pending' ? ' (待審)' : ''}${over ? ' ⚠超過警告門檻' : ''}">${emoji}${lv.leave_period && lv.leave_period !== 'full_day' ? '<span style="font-size:9px;">半</span>' : ''}</td>`;
             } else if (isW) {
                 bodyHtml += `<td style="background:#F8FAFC;border-bottom:1px solid #F1F5F9;"></td>`;
             } else {

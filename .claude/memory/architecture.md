@@ -252,3 +252,8 @@ DB：<fn>_verified（SECURITY DEFINER、固定 search_path、只授 service_role
 3. 便當訂單寫入改走 LINE 驗證（準備中）；換班申請讀取改走伺服器端函式後再收斂讀取權限。
 4. 全部切換並觀察至少一個工作天後，才撤除舊版函式權限（撤權腳本不進公開 repo）。
 5. 每段調整前後都要跑每日自動檢查同一套（打卡、照片、後台、員工頁），全數通過才往下。
+
+## 時數假計算口徑（170，2026-12-15 準備、待授權上線）
+
+- 淨分鐘＝起訖 − 與公司 `lunch_break_start/end` 重疊；時數＝分鐘÷60、天數＝分鐘÷480，各取小數兩位。DB 用 `hourly_leave_net_minutes`，前端用 `common.js` 的 `getHourlyLeaveMinutes/Days`，會計查看頁另有同口徑函式，改一處要三處一起改。
+- 計薪工時在讀取時才扣已核准時數假（`calc_payable_work_hours`、`calcCappedWorkHours`），不改打卡 trigger，核准先後不影響結果。

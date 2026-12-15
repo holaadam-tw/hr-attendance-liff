@@ -1350,12 +1350,67 @@ function formatLeaveTimeRange(leave) {
     return `${String(leave.leave_start_time).slice(0, 5)}–${String(leave.leave_end_time).slice(0, 5)}`;
 }
 
+// 公司午休時段（分鐘）；未設定 → null（不扣）。與 DB lunch_overlap_hours 同口徑。
+function getLunchBreakMinutes() {
+    if (typeof getCachedSetting !== 'function') return null;
+    const start = leaveTimeToMinutes(getCachedSetting('lunch_break_start'));
+    const end = leaveTimeToMinutes(getCachedSetting('lunch_break_end'));
+    return start !== null && end !== null && end > start ? { start, end } : null;
+}
+
+// 起訖分鐘數扣掉午休重疊（migration 170：午休不算請假時數）
+function netMinutesExcludingLunch(start, end) {
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return 0;
+    const lunch = getLunchBreakMinutes();
+    const overlap = lunch ? Math.max(0, Math.min(end, lunch.end) - Math.max(start, lunch.start)) : 0;
+    return end - start - overlap;
+}
+
+// 時數假淨分鐘；沒有起訖時間的舊資料回 null
+function getHourlyLeaveMinutes(leave) {
+    if (leave?.leave_period !== 'hourly') return null;
+    const start = leaveTimeToMinutes(leave.leave_start_time);
+    const end = leaveTimeToMinutes(leave.leave_end_time);
+    return start !== null && end !== null && end > start ? netMinutesExcludingLunch(start, end) : null;
+}
+
+// 時數假換算天數，四捨五入到小數兩位（業主 2026-12-15 決定：2 小時＝0.25 天）。
+// 由分鐘直接換算，不用 DB 舊資料只有一位小數的 days；整數運算避免浮點誤差，與 DB ROUND 一致。
+function getHourlyLeaveDays(leave) {
+    if (leave?.leave_period !== 'hourly') return null;
+    const toDays = minutes => Math.round((minutes * 10) / 48) / 100;
+    const minutes = getHourlyLeaveMinutes(leave);
+    if (minutes !== null) return toDays(minutes);
+    const hours = Number(leave.leave_hours);
+    return Number.isFinite(hours) && hours > 0 ? toDays(hours * 60) : null;
+}
+
+// 已核准時數假落在工作區間 [start, end] 內的淨分鐘（不含午休）
+function getLeaveOverlapMinutes(leaves, dateString, start, end) {
+    return (Array.isArray(leaves) ? leaves : []).reduce((sum, leave) => {
+        if (leave?.leave_period !== 'hourly' || (leave.status && leave.status !== 'approved')) return sum;
+        if (String(leave.start_date || '').slice(0, 10) !== dateString) return sum;
+        const ls = leaveTimeToMinutes(leave.leave_start_time);
+        const le = leaveTimeToMinutes(leave.leave_end_time);
+        if (ls === null || le === null) return sum;
+        return sum + netMinutesExcludingLunch(Math.max(start, ls), Math.min(end, le));
+    }, 0);
+}
+
+// 80 分鐘 → 「1 小時 20 分」
+function formatLeaveDuration(minutes) {
+    const total = Math.round(Number(minutes) || 0);
+    const h = Math.floor(total / 60), m = total % 60;
+    const tr = (key, fallback) => (typeof tEmployee === 'function' ? tEmployee(key) : fallback);
+    return [h ? `${h} ${tr('hourUnit', '小時')}` : '', m ? `${m} ${tr('minuteUnit', '分')}` : ''].filter(Boolean).join(' ') || '0';
+}
+
 function getLeaveHoursForAudit(leave) {
     const period = leave?.leave_period || 'full_day';
     if (period === 'hourly') {
         const start = leaveTimeToMinutes(leave?.leave_start_time);
         const end = leaveTimeToMinutes(leave?.leave_end_time);
-        if (start !== null && end !== null && end > start) return Math.round(((end - start) / 60) * 100) / 100;
+        if (start !== null && end !== null && end > start) return Math.round((netMinutesExcludingLunch(start, end) / 60) * 100) / 100;
         const legacyHours = Number(leave?.leave_hours);
         if (Number.isFinite(legacyHours) && legacyHours > 0) return legacyHours;
         const legacyDays = Number(leave?.days);
@@ -1400,7 +1455,12 @@ function getLeaveAdjustedLateMinutes(checkInValue, dateString, leaves = [], shif
         .filter(range => range.start !== null && range.end !== null && range.end > range.start)
         .sort((a, b) => a.start - b.start);
     hourlyRanges.forEach(range => {
-        if (range.start <= coveredUntil && range.end > coveredUntil) coveredUntil = range.end;
+        if (range.start <= coveredUntil && range.end > coveredUntil) {
+            coveredUntil = range.end;
+            // 假單到午休開始（例 08:00–12:00）→ 午休結束才需到班
+            const lunch = getLunchBreakMinutes();
+            if (lunch && coveredUntil >= lunch.start && coveredUntil < lunch.end) coveredUntil = lunch.end;
+        }
     });
 
     return Math.max(0, checkInMinutes - coveredUntil);
@@ -1408,6 +1468,11 @@ function getLeaveAdjustedLateMinutes(checkInValue, dateString, leaves = [], shif
 
 window.leaveTimeToMinutes = leaveTimeToMinutes;
 window.formatLeaveTimeRange = formatLeaveTimeRange;
+window.netMinutesExcludingLunch = netMinutesExcludingLunch;
+window.getHourlyLeaveMinutes = getHourlyLeaveMinutes;
+window.getHourlyLeaveDays = getHourlyLeaveDays;
+window.getLeaveOverlapMinutes = getLeaveOverlapMinutes;
+window.formatLeaveDuration = formatLeaveDuration;
 window.getLeaveHoursForAudit = getLeaveHoursForAudit;
 window.getLeaveAdjustedLateMinutes = getLeaveAdjustedLateMinutes;
 
@@ -1459,9 +1524,8 @@ async function submitLeave() {
     const leaveEndTime = document.getElementById('leaveEndTime')?.value || null;
     const leaveStartMinutes = leaveTimeToMinutes(leaveStartTime);
     const leaveEndMinutes = leaveTimeToMinutes(leaveEndTime);
-    const leaveHours = leaveStartMinutes !== null && leaveEndMinutes !== null && leaveEndMinutes > leaveStartMinutes
-        ? Math.round(((leaveEndMinutes - leaveStartMinutes) / 60) * 100) / 100
-        : 0;
+    const leaveMinutes = leaveStartMinutes !== null && leaveEndMinutes !== null
+        ? netMinutesExcludingLunch(leaveStartMinutes, leaveEndMinutes) : 0;
     const reason = document.getElementById('leaveReason')?.value;
     if (!start || !end || !reason) return showToast('請填寫完整');
 
@@ -1471,8 +1535,8 @@ async function submitLeave() {
     if ((period === 'am' || period === 'pm' || period === 'hourly') && start !== end) {
         return showToast('❌ 半天與時數假只能選同一天');
     }
-    if (period === 'hourly' && (!leaveStartTime || !leaveEndTime || leaveEndMinutes - leaveStartMinutes < 60)) {
-        return showToast('❌ 時數假結束時間須晚於開始時間，且至少 1 小時');
+    if (period === 'hourly' && (!leaveStartTime || !leaveEndTime || leaveMinutes < 60)) {
+        return showToast('❌ 時數假結束時間須晚於開始時間，且扣除午休後至少 1 小時');
     }
 
     const submitBtn = document.getElementById('leaveSubmitBtn');
@@ -1519,7 +1583,9 @@ async function submitLeave() {
             const excludedOffDays = Number(rpcResult?.excluded_off_days || 0);
             let daysNote = '';
             if (Number.isFinite(rpcDays) && rpcDays > 0) {
-                daysNote = `（計 ${rpcDays} 天${excludedOffDays > 0 ? `，已排除 ${excludedOffDays} 天休假日` : ''}）`;
+                daysNote = period === 'hourly'
+                    ? `（計 ${formatLeaveDuration(leaveMinutes)}，${rpcDays} 天）`
+                    : `（計 ${rpcDays} 天${excludedOffDays > 0 ? `，已排除 ${excludedOffDays} 天休假日` : ''}）`;
             }
             statusEl.className = 'status-box show success';
             statusEl.innerHTML = `✅ 申請已提交並等待主管審核${daysNote}`
@@ -1537,7 +1603,7 @@ async function submitLeave() {
         // 通知管理員
         const typeNames = { annual:'特休', sick:'病假', personal:'事假', compensatory:'補休', maternity:'產假', marriage:'婚假', bereavement:'喪假' };
         const periodNames = { full_day:'全日', am:'上午半天', pm:'下午半天', hourly:'小時請假' };
-        const periodNote = period === 'hourly' ? `${leaveStartTime}–${leaveEndTime}（${leaveHours} 小時）` : (periodNames[period] || '全日');
+        const periodNote = period === 'hourly' ? `${leaveStartTime}–${leaveEndTime}（${formatLeaveDuration(leaveMinutes)}）` : (periodNames[period] || '全日');
         const staffingNote = check.thresholdExceeded ? `\n⚠️ 超過同時請假警告門檻 ${check.maxConcurrent} 人，請確認人力` : '';
         let notifyResult;
         try {
@@ -1598,7 +1664,7 @@ async function loadLeaveHistory() {
                 <div class="details">
                     <span>${escapeHTML(r.start_date)} ~ ${escapeHTML(r.end_date)}</span>
                     <span>${r.leave_period === 'hourly' && getLeaveHoursForAudit(r)
-                        ? `${escapeHTML(formatLeaveTimeRange(r) ? `${formatLeaveTimeRange(r)} · ` : '')}${escapeHTML(String(getLeaveHoursForAudit(r)))} ${escapeHTML(typeof tEmployee === 'function' ? tEmployee('hourUnit') : '小時')} · ${escapeHTML(typeof tEmployee === 'function' ? tEmployee('leaveDeductDays') : '扣薪天數')} ${escapeHTML(String(r.days || 0))} ${escapeHTML(typeof tEmployee === 'function' ? tEmployee('dayUnit') : '天')}`
+                        ? `${escapeHTML(formatLeaveTimeRange(r) ? `${formatLeaveTimeRange(r)} · ` : '')}${escapeHTML(formatLeaveDuration(getHourlyLeaveMinutes(r) ?? getLeaveHoursForAudit(r) * 60))} · ${escapeHTML(typeof tEmployee === 'function' ? tEmployee('leaveDeductDays') : '扣薪天數')} ${escapeHTML(String(getHourlyLeaveDays(r) ?? Number(r.days || 0)))} ${escapeHTML(typeof tEmployee === 'function' ? tEmployee('dayUnit') : '天')}`
                         : `${r.days || 1} ${escapeHTML(typeof tEmployee === 'function' ? tEmployee('dayUnit') : '天')} · ${escapeHTML(getLeavePeriodLabel(r.leave_period))}`}</span>
                 </div>
                 <div class="text-sm-muted">${escapeHTML(r.reason)}</div>
@@ -2414,6 +2480,8 @@ async function loadMonthlyAttendance() {
                     const overlapDays = (overlapEnd - overlapStart) / 86400000 + 1;
                     const storedDays = Number(r.days);
                     const originalDays = Math.max(1, (reqEnd - reqStart) / 86400000 + 1);
+                    const hourlyDays = getHourlyLeaveDays(r);
+                    if (hourlyDays !== null) return sum + hourlyDays;
                     if (Number.isFinite(storedDays) && storedDays > 0) {
                         return sum + (storedDays * (overlapDays / originalDays));
                     }
@@ -2426,7 +2494,7 @@ async function loadMonthlyAttendance() {
             <div class="lunch-summary" style="margin-bottom:15px;">
                 <div class="stat-row"><span>📅 出勤</span><span><b>${totalDays}</b> 天</span></div>
                 <div class="stat-row"><span>⏰ 遲到</span><span style="color:${lateDays > 0 ? '#ef4444' : '#1f2937'}"><b>${lateDays}</b> 次</span></div>
-                <div class="stat-row"><span>📝 請假</span><span><b>${leaveDays}</b> 天</span></div>
+                <div class="stat-row"><span>📝 請假</span><span><b>${Math.round(leaveDays * 100) / 100}</b> 天</span></div>
                 <div class="stat-row"><span>⏱️ 總工時</span><span><b>${totalHours.toFixed(1)}</b> h</span></div>
             </div>
         `;
