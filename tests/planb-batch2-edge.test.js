@@ -68,7 +68,7 @@ function sample(name, spec) {
   console.log('\n=== Plan B 第二批 line-push admin_rpc ===');
   const handler = await import(pathToFileURL(path.join(root, 'supabase', 'functions', 'line-push', 'handler.ts')).href);
   const parsed = sqlParams(migration);
-  const names = Object.keys(handler.ADMIN_RPC_SPECS);
+  const names = Object.keys(handler.ADMIN_RPC_SPECS).filter(name => name !== 'get_company_outings');
   check('Edge 白名單恰為 29 支', names.length === 29, String(names.length));
   check('migration 與 Edge 函式名稱完全一致', JSON.stringify(Object.keys(parsed).sort()) === JSON.stringify(names.sort()));
   for (const fn of names) {

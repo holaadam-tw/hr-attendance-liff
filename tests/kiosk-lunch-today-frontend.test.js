@@ -34,7 +34,9 @@ const dom = new JSDOM(page, { url: 'https://example.test/kiosk.html', runScripts
 const d = dom.window.document;
 const entry = d.getElementById('kioskLunchEntry');
 const actions = d.getElementById('actionBtns');
-check('🍱 入口移出請假／補卡列，緊接在上下班按鈕下方', !!entry && entry.previousElementSibling === actions
+const outingActions = d.getElementById('outingActionBtns');
+check('🍱 入口移出請假／補卡列，位於上下班及外出／返回按鈕之後', !!entry
+  && outingActions?.previousElementSibling === actions && entry.previousElementSibling === outingActions
   && !entry.parentElement?.classList.contains('request-entry') && /openKioskLunch/.test(entry.getAttribute('onclick') || ''));
 check('🍱 入口為整行大按鈕且預設隱藏', entry?.classList.contains('kiosk-lunch-entry')
   && /\.kiosk-lunch-entry\s*\{[^}]*display\s*:\s*none/.test(page));

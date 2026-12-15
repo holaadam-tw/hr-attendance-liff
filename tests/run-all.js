@@ -100,6 +100,9 @@ const SUITES = [
   { name: '165 打卡試點開關只限管理員（PGlite）', file: 'punch-rollout-admin-only.pglite.test.js' },
   { name: '166 便當訂單寫入改走 LINE 驗證（PGlite）', file: 'lunch-order-self-verified.pglite.test.js' },
   { name: '166 便當訂單寫入改走 LINE 驗證（Edge／前端契約）', file: 'lunch-order-self-contract.test.js' },
+  { name: '171 外出／返回資料庫與 ACL（PGlite）', file: 'attendance-outing.pglite.test.js' },
+  { name: '171 外出／返回 Edge 白名單', file: 'attendance-outing-edge.test.js' },
+  { name: '171 外出／返回前端與 360×640 Chromium', file: 'attendance-outing-frontend.test.js' },
 ];
 
 const results = [];

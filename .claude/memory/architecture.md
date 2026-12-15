@@ -19,6 +19,13 @@
 | modules/payroll.js | 薪資計算 |
 | modules/schedules.js | 班表管理 |
 
+## 外出／返回憑證（171，待授權部署）
+
+- `attendance_outings` 是獨立憑證表，僅由 `service_role` 可執行的 verified RPC 存取；RLS 開啟且不建立前端政策。
+- 手機由 `attendance_outing_punch`、公務機由 `kiosk_outing` 進入同一個 internal 函式；時間採伺服器 `now()`，工作日採台灣日期。
+- 外出／返回不寫入 `attendance`，不改既有上下班、工時、遲到、請假、便當或薪資路徑。本人查詢與公司管理查詢分開，照片只顯示本專案 `selfies` 公開網址。
+- 本機 migration、Edge、手機、公務機、紀錄與總覽已完成；尚未套用或部署，狀態為「待授權部署」。
+
 ## saveSetting 模式
 ```javascript
 async function saveSetting(key, value, description) {

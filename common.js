@@ -2110,9 +2110,11 @@ async function callVerifiedAction(action, payload) {
 // common.js 內建這兩個 adapter，讓沒有另外載入 modules/verified-rpc.js 的頁面也能使用。
 (function installCommonVerifiedRpc(global) {
     const SELF_RPC_COMPANY_FNS = new Set([
+        'attendance_outing_punch',
         'get_company_leave_overlap',
         'get_leave_history',
         'get_my_leave_requests',
+        'get_my_outings',
         'get_my_makeup_requests',
         'lunch_order_self_save',
         'log_checkin_failure',
