@@ -375,30 +375,46 @@ export async function loadHybridBonusData() {
     listEl.innerHTML = '';
 
     try {
-        const [empRes, salaryRes, attRes, leaveRes] = await Promise.all([
-            sb.from('employees').select('id, name, employee_number, department, hire_date').eq('company_id', window.currentCompanyId).eq('is_active', true).order('department').order('name'),
+        const [empRes, salaryRes, attRes, leaveRes, schedRes] = await Promise.all([
+            sb.from('employees').select('id, name, employee_number, department, hire_date, shift_mode, fixed_shift_start, fixed_shift_end').eq('company_id', window.currentCompanyId).eq('is_active', true).order('department').order('name'),
             callPayrollVerified('payroll_salaries_get', { company_id: window.currentCompanyId }, '薪資資料載入失敗'),
-            sb.from('attendance').select('employee_id, is_late, employees!inner(company_id)').eq('employees.company_id', window.currentCompanyId).gte('date', `${year}-01-01`).lte('date', `${year}-12-31`),
+            sb.from('attendance').select('employee_id, date, check_in_time, is_late, employees!inner(company_id)').eq('employees.company_id', window.currentCompanyId).gte('date', `${year}-01-01`).lte('date', `${year}-12-31`),
             callVerifiedRpc('get_company_leave_requests', {
                 p_line_user_id: window.currentAdminEmployee?.line_user_id || null,
                 p_company_id: window.currentCompanyId,
                 p_from: `${year}-01-01`, p_to: `${year}-12-31`,
                 p_statuses: ['approved'], p_employee_id: null, p_limit: 1000
-            })
+            }),
+            sb.from('schedules').select('employee_id, date, is_off_day, shift_types(start_time,end_time,is_overnight), employees!schedules_employee_id_fkey!inner(company_id)').eq('employees.company_id', window.currentCompanyId).gte('date', `${year}-01-01`).lte('date', `${year}-12-31`).limit(1000)
         ]);
         if (empRes.error) throw empRes.error;
         if (leaveRes.error) throw leaveRes.error;
         const queryErrors = [];
         if (salaryRes.error) queryErrors.push('薪資設定');
         if (attRes.error) queryErrors.push('出勤紀錄');
+        if (schedRes.error) queryErrors.push('排班資料');
         if (queryErrors.length > 0) {
             showToast(`⚠️ ${queryErrors.join('、')}載入失敗，獎金計算可能不準確`, 'error');
         }
 
         const salaryMap = {};
         (salaryRes.data || []).forEach(s => { salaryMap[s.employee_id] = s.base_salary; });
+        const bonusEmployeeMap = {};
+        (empRes.data || []).forEach(e => { bonusEmployeeMap[e.id] = e; });
+        const bonusLeavesByEmployee = {};
+        (leaveRes.data || []).forEach(l => {
+            (bonusLeavesByEmployee[l.employee_id] = bonusLeavesByEmployee[l.employee_id] || []).push(l);
+        });
+        const bonusScheduleMap = {};
+        (schedRes.data || []).forEach(s => {
+            if (!bonusScheduleMap[s.employee_id]) bonusScheduleMap[s.employee_id] = {};
+            bonusScheduleMap[s.employee_id][s.date] = s;
+        });
         const lateMap = {};
-        (attRes.data || []).forEach(a => { if (!lateMap[a.employee_id]) lateMap[a.employee_id] = 0; if (a.is_late) lateMap[a.employee_id]++; });
+        (attRes.data || []).forEach(a => {
+            if (!lateMap[a.employee_id]) lateMap[a.employee_id] = 0;
+            if (attendanceCountsAsLate(a, bonusLeavesByEmployee[a.employee_id] || [], bonusScheduleMap, bonusEmployeeMap[a.employee_id])) lateMap[a.employee_id]++;
+        });
         const leaveMap = {};
         (leaveRes.data || []).forEach(l => {
             if (!leaveMap[l.employee_id]) leaveMap[l.employee_id] = 0;
@@ -895,7 +911,7 @@ export async function loadPayrollData() {
 
     try {
         const [empRes, salaryRes, attRes, leaveRes, otRes, existRes, bracketRes, schedRes, payrollHolidaySet] = await Promise.all([
-            sb.from('employees').select('id, name, employee_number, department, is_active, status, resigned_date').eq('company_id', window.currentCompanyId).eq('no_checkin', false).in('status', ['approved', 'resigned']),
+            sb.from('employees').select('id, name, employee_number, department, is_active, status, resigned_date, shift_mode, fixed_shift_start, fixed_shift_end').eq('company_id', window.currentCompanyId).eq('no_checkin', false).in('status', ['approved', 'resigned']),
             callPayrollVerified('payroll_salaries_get', { company_id: window.currentCompanyId }, '薪資資料載入失敗'),
             sb.from('attendance').select('employee_id, date, is_late, total_work_hours, overtime_hours, check_in_time, check_out_time, employees!inner(company_id)').eq('employees.company_id', window.currentCompanyId).gte('date', startDate).lte('date', endDate),
             callVerifiedRpc('get_company_leave_requests', {
@@ -1152,6 +1168,49 @@ function calcCappedWorkHours(attendance, schedMap, leaves = []) {
     return Math.max(0, Math.round(cappedHours * 100) / 100);
 }
 
+function attendanceShiftStartMinutes(attendance, schedMap, employee) {
+    const workDate = String(attendance?.date || '').slice(0, 10);
+    if (!workDate) return null;
+
+    const schedule = schedMap?.[attendance?.employee_id]?.[workDate];
+    if (schedule?.is_off_day) return null;
+    if (schedule?.shift_types?.is_overnight) return null;
+
+    const day = new Date(`${workDate}T12:00:00+08:00`).getDay();
+    const isWeekend = day === 0 || day === 6;
+    const weekendStart = getCachedSetting('default_weekend_work_start');
+    const weekendEnd = getCachedSetting('default_weekend_work_end');
+    if (!schedule && isWeekend && !weekendStart && !weekendEnd) return null;
+
+    let startValue = schedule?.shift_types?.start_time || employee?.fixed_shift_start || null;
+    let endValue = schedule?.shift_types?.end_time || employee?.fixed_shift_end || null;
+    if (!schedule && isWeekend) {
+        startValue = weekendStart || startValue;
+        endValue = weekendEnd || endValue;
+    }
+    startValue = startValue || getCachedSetting(isWeekend ? 'default_weekend_work_start' : 'default_weekday_work_start') || getCachedSetting('default_work_start');
+    endValue = endValue || getCachedSetting(isWeekend ? 'default_weekend_work_end' : 'default_weekday_work_end') || getCachedSetting('default_work_end');
+
+    const start = window.leaveTimeToMinutes?.(startValue);
+    const end = window.leaveTimeToMinutes?.(endValue);
+    if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
+    if (end <= start) return null;
+    return start;
+}
+
+function attendanceCountsAsLate(attendance, leaves, schedMap, employee) {
+    if (attendance?.is_late !== true) return false;
+    const shiftStart = attendanceShiftStartMinutes(attendance, schedMap, employee);
+    if (!Number.isFinite(shiftStart) || typeof window.isLateAfterLeave !== 'function') return true;
+    const threshold = Number(getCachedSetting('late_threshold_minutes'));
+    return window.isLateAfterLeave(
+        attendance,
+        leaves,
+        shiftStart,
+        Number.isFinite(threshold) ? threshold : 5
+    );
+}
+
 function calcEmployeePayroll(emp, ss, atts, leaves, otHours, year, month, payrollSettings, expectedDaysOverride, options = {}) {
     const _ps = payrollSettings || {};
     const skipAutoAbsence = options.skipAutoAbsence === true;
@@ -1164,7 +1223,12 @@ function calcEmployeePayroll(emp, ss, atts, leaves, otHours, year, month, payrol
     const taxRate = ss.tax_rate || 5;
 
     const actualDays = atts.filter(a => a.check_in_time).length;
-    const lateCount = atts.filter(a => a.is_late).length;
+    const lateCount = atts.filter(a => attendanceCountsAsLate(
+        a,
+        payrollLeavesByEmployee[emp.id] || [],
+        payrollScheduleMap,
+        emp
+    )).length;
     const totalWorkHours = atts.reduce((s, a) => s + calcCappedWorkHours(a, payrollScheduleMap, payrollLeavesByEmployee[emp.id]), 0);
     const leaveDays = Math.round(leaves.total * 100) / 100;
     const personalLeaveDays = Math.round(leaves.personal * 100) / 100;

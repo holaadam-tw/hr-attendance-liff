@@ -19,12 +19,19 @@
 | modules/payroll.js | 薪資計算 |
 | modules/schedules.js | 班表管理 |
 
-## 外出／返回憑證（171，待授權部署）
+## 請假順延後的遲到讀取口徑（172，待授權部署）
+
+- `attendance.is_late` 是打卡當下事實，172 不更新資料、不改 trigger 或打卡 RPC；所有排除都發生在讀取／統計層。
+- DB helper `attendance_is_late_after_leave` 僅接受原 `is_late=true`，班別來源依序為排班、固定班、公司預設；全日假直接排除，上午假到 13:00，時數假必須從班別起點連續銜接，結束落在午休內再順延到午休結束。
+- helper 為 `STABLE SECURITY DEFINER`、固定 `public, pg_temp` search path，僅 `service_role` 可直接執行；公開／管理 RPC 由 definer 內部呼叫。無法判斷班別、跨夜班或缺資料時保留原旗標。
+- 前端 `isLateAfterLeave` 與 DB 逐分鐘比對；薪資／年終只在排班資料足夠時修正，避免把未知班別誤判為準時。migration 172 尚未套用或部署。
+
+## 外出／返回憑證（171，2026-12-16 已上線：PR #48、line-push 第 23 版）
 
 - `attendance_outings` 是獨立憑證表，僅由 `service_role` 可執行的 verified RPC 存取；RLS 開啟且不建立前端政策。
 - 手機由 `attendance_outing_punch`、公務機由 `kiosk_outing` 進入同一個 internal 函式；時間採伺服器 `now()`，工作日採台灣日期。
 - 外出／返回不寫入 `attendance`，不改既有上下班、工時、遲到、請假、便當或薪資路徑。本人查詢與公司管理查詢分開，照片只顯示本專案 `selfies` 公開網址。
-- 本機 migration、Edge、手機、公務機、紀錄與總覽已完成；尚未套用或部署，狀態為「待授權部署」。
+- migration、Edge、手機、公務機、紀錄與總覽已於 2026-12-16 上線（PR #48、line-push 第 23 版）。
 
 ## saveSetting 模式
 ```javascript
@@ -260,7 +267,7 @@ DB：<fn>_verified（SECURITY DEFINER、固定 search_path、只授 service_role
 4. 全部切換並觀察至少一個工作天後，才撤除舊版函式權限（撤權腳本不進公開 repo）。
 5. 每段調整前後都要跑每日自動檢查同一套（打卡、照片、後台、員工頁），全數通過才往下。
 
-## 時數假計算口徑（170，2026-12-15 準備、待授權上線）
+## 時數假計算口徑（170，2026-12-16 已上線：PR #48、line-push 第 23 版）
 
 - 淨分鐘＝起訖 − 與公司 `lunch_break_start/end` 重疊；時數＝分鐘÷60、天數＝分鐘÷480，各取小數兩位。DB 用 `hourly_leave_net_minutes`，前端用 `common.js` 的 `getHourlyLeaveMinutes/Days`，會計查看頁另有同口徑函式，改一處要三處一起改。
 - 計薪工時在讀取時才扣已核准時數假（`calc_payable_work_hours`、`calcCappedWorkHours`），不改打卡 trigger，核准先後不影響結果。

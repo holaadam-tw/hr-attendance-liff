@@ -671,6 +671,7 @@ let dailyColumnDragKey = null;
 let monthlyData = [];
 let monthLeaveData = [];
 let monthLateMinutes = new Map();
+let monthLateThreshold = 5;
 let trafficReport = null;
 let mYear = new Date().getFullYear();
 let mMonth = new Date().getMonth();
@@ -2007,7 +2008,7 @@ async function loadCompanyPolicyAndHolidays() {
         sb.from('system_settings')
             .select('key, value')
             .eq('company_id', companyId)
-            .in('key', ['default_weekend_work_start', 'default_weekend_work_end', 'lunch_break_start', 'lunch_break_end']),
+            .in('key', ['default_weekend_work_start', 'default_weekend_work_end', 'lunch_break_start', 'lunch_break_end', 'late_threshold_minutes']),
         // 118：holidays 有 RLS（anon 無政策），改走 get_company_holidays RPC（has_company_access 驗證）
         sb.rpc('get_company_holidays', {
             p_company_id: companyId,
@@ -2022,6 +2023,8 @@ async function loadCompanyPolicyAndHolidays() {
         const lunchStart = monthLeaveTimeToMinutes(settingOf('lunch_break_start'));
         const lunchEnd = monthLeaveTimeToMinutes(settingOf('lunch_break_end'));
         monthLunchRange = lunchStart !== null && lunchEnd !== null && lunchEnd > lunchStart ? { start: lunchStart, end: lunchEnd } : null;
+        const threshold = Number(settingOf('late_threshold_minutes'));
+        monthLateThreshold = Number.isFinite(threshold) ? Math.max(0, threshold) : 5;
         const hasWeekendWork = policyRes.value.data.some(row => row && row.key.startsWith('default_weekend_') && row.value !== null && row.value !== '' && row.value !== '""');
         currentWeekendPolicy = hasWeekendWork ? 'working' : 'fixed';
     } else {
@@ -2087,6 +2090,19 @@ function monthLeaveAdjustedLateMinutes(checkInMinutes, dateString, leaves) {
             if (monthLunchRange && coveredUntil >= monthLunchRange.start && coveredUntil < monthLunchRange.end) coveredUntil = monthLunchRange.end;
         });
     return Math.max(0, checkInMinutes - coveredUntil);
+}
+
+// 172：展開月曆的遲到標記。只能把 true 改成 false；假單沒有把應到時間往後移時保留原標記。
+// 月遲到「分鐘」維持原算法（monthLeaveAdjustedLateMinutes 本來就會扣核准假單）。
+function monthIsLateAfterLeave(attendance, leaves) {
+    if (attendance?.is_late !== true) return false;
+    const checkInMinutes = taipeiMinutesOfDay(attendance.check_in_time);
+    if (!Number.isFinite(checkInMinutes)) return true;
+    const dateString = String(attendance.date).slice(0, 10);
+    const lastMinute = 24 * 60 - 1;
+    const leaveMovesStart = monthLeaveAdjustedLateMinutes(lastMinute, dateString, leaves) < lastMinute - MONTHLY_LATE_BASELINE_MIN;
+    if (!leaveMovesStart) return true;
+    return monthLeaveAdjustedLateMinutes(checkInMinutes, dateString, leaves) > monthLateThreshold;
 }
 
 async function loadMonthLateAttendance() {
@@ -2333,7 +2349,10 @@ async function toggleMonthDetail(empId) {
             .select('date, check_in_time, check_out_time, is_late, is_early_leave, total_work_hours, check_in_location')
             .eq('employee_id', empId).gte('date', startDate).lte('date', endStr).order('date');
         if (error) throw error;
-        const attMap = {}; (data || []).forEach(a => { attMap[a.date] = a; });
+        const employeeLeaves = monthLeaveData.filter(l => l.employee_id === empId && l.status === 'approved');
+        const attMap = {}; (data || []).forEach(a => {
+            attMap[a.date] = { ...a, is_late: monthIsLateAfterLeave(a, employeeLeaves) };
+        });
 
         // 週一起始月曆 grid
         const daysInMonth = endDate.getDate();
