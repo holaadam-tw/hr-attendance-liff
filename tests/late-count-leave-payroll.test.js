@@ -20,8 +20,8 @@ if (mutation === 'pending_leave') {
 }
 if (mutation === 'threshold') commonSrc = mutate(commonSrc, 'return adjustedMinutes > (Number.isFinite(threshold)', 'return adjustedMinutes >= (Number.isFinite(threshold)', mutation);
 if (mutation === 'payroll_raw_flag') payrollSrc = mutate(payrollSrc, 'const lateCount = atts.filter(a => attendanceCountsAsLate(', 'const lateCount = atts.filter(a => a.is_late || attendanceCountsAsLate(', mutation);
-if (mutation === 'year_fields') payrollSrc = mutate(payrollSrc, ".select('employee_id, date, check_in_time, is_late, employees!inner(company_id)')", ".select('employee_id, is_late, employees!inner(company_id)')", mutation);
-if (mutation === 'year_schedule') payrollSrc = mutate(payrollSrc, "sb.from('schedules').select('employee_id, date, is_off_day, shift_types(start_time,end_time,is_overnight)", "sb.from('schedules_broken').select('employee_id, date, is_off_day, shift_types(start_time,end_time,is_overnight)", mutation);
+if (mutation === 'year_fields') payrollSrc = mutate(payrollSrc, ".select('id, employee_id, date, check_in_time, is_late, employees!inner(company_id)')", ".select('id, employee_id, is_late, employees!inner(company_id)')", mutation);
+if (mutation === 'year_schedule') payrollSrc = mutate(payrollSrc, "sb.from('schedules').select('id, employee_id, date, is_off_day, shift_types(start_time,end_time,is_overnight)", "sb.from('schedules_broken').select('id, employee_id, date, is_off_day, shift_types(start_time,end_time,is_overnight)", mutation);
 if (mutation === 'fixed_shift') payrollSrc = mutate(payrollSrc, "employee?.fixed_shift_start || null", "null", mutation);
 if (mutation === 'full_attendance') payrollSrc = mutate(payrollSrc, 'const hasFullAtt = (lateCount === 0 && leaveDays === 0);', 'const hasFullAtt = (lateCount > 0 && leaveDays === 0);', mutation);
 
@@ -103,8 +103,8 @@ eq('超過順延時間仍扣一次且失去全勤', {
 }, { late_count:1, late_deduction:100, full_attendance:false, full_attendance_bonus:0 });
 
 console.log('\n=== 年終頁資料流 ===');
-check('年度 attendance 查詢補齊 date／check_in_time', payrollSrc.includes(".select('employee_id, date, check_in_time, is_late, employees!inner(company_id)')"));
-check('年度另查同公司 schedules 且保留 1000 上限', payrollSrc.includes("sb.from('schedules').select('employee_id, date, is_off_day, shift_types(start_time,end_time,is_overnight), employees!schedules_employee_id_fkey!inner(company_id)').eq('employees.company_id', window.currentCompanyId).gte('date', `${year}-01-01`).lte('date', `${year}-12-31`).limit(1000)"));
+check('年度 attendance 查詢補齊 id／date／check_in_time 並穩定排序', payrollSrc.includes(".select('id, employee_id, date, check_in_time, is_late, employees!inner(company_id)')") && payrollSrc.includes(".order('date').order('id')"));
+check('年度同公司 schedules 也使用完整分頁', payrollSrc.includes("fetchAllPages(() => sb.from('schedules').select('id, employee_id, date, is_off_day, shift_types(start_time,end_time,is_overnight), employees!schedules_employee_id_fkey!inner(company_id)').eq('employees.company_id', window.currentCompanyId).gte('date', `${year}-01-01`).lte('date', `${year}-12-31`).order('date').order('id'))"));
 check('年度員工查詢補固定班欄位', payrollSrc.includes('hire_date, shift_mode, fixed_shift_start, fixed_shift_end'));
 check('年度以核准假單、排班與員工固定班建 lateMap', payrollSrc.includes('bonusLeavesByEmployee') && payrollSrc.includes('attendanceCountsAsLate(a, bonusLeavesByEmployee[a.employee_id] || [], bonusScheduleMap, bonusEmployeeMap[a.employee_id])'));
 const yearRows = [attendance('12:56:00'), attendance('13:03:00'), attendance('13:04:00', false)];

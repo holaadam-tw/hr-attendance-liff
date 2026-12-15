@@ -21,6 +21,7 @@ const BENMI_COMPANY_ID = 'fb1f6b5f-dcd5-4262-a7de-e7c357662639';
 let bonusEmployees = [];
 let bonusPerformance = {};
 let bonusAdjustments = {};
+let bonusLoadRequestId = 0;
 
 // ===== 薪資模組狀態 =====
 let payrollEmployees = [];
@@ -63,6 +64,7 @@ function calcLeaveOverlapDays(leave, rangeStart, rangeEnd) {
 }
 
 export function clearPayrollState() {
+    bonusLoadRequestId++;
     bonusEmployees = [];
     bonusPerformance = {};
     bonusAdjustments = {};
@@ -72,6 +74,22 @@ export function clearPayrollState() {
     payrollIsPublished = false;
     payrollScheduleMap = {};
     payrollLeavesByEmployee = {};
+}
+
+const MAX_QUERY_PAGES = 10000;
+
+export async function fetchAllPages(buildQuery, pageSize = 1000) {
+    const rows = [];
+    let offset = 0;
+    for (let page = 0; page < MAX_QUERY_PAGES; page++) {
+        const { data, error } = await buildQuery().range(offset, offset + pageSize - 1);
+        if (error) return { data: null, error };
+        const pageRows = data || [];
+        if (pageRows.length === 0) return { data: rows, error: null };
+        rows.push(...pageRows);
+        offset += pageRows.length;
+    }
+    return { data: null, error: new Error(`分頁查詢超過安全上限 ${MAX_QUERY_PAGES} 頁`) };
 }
 
 // ===== Tab 切換 =====
@@ -359,6 +377,7 @@ let insBrackets = [];
 
 // ===== 混合精算獎金系統 =====
 export async function loadHybridBonusData() {
+    const requestId = ++bonusLoadRequestId;
     const yearEl = document.getElementById('bonusYear');
     const listEl = document.getElementById('bonusList');
     const loadingEl = document.getElementById('bonusLoading');
@@ -378,24 +397,21 @@ export async function loadHybridBonusData() {
         const [empRes, salaryRes, attRes, leaveRes, schedRes] = await Promise.all([
             sb.from('employees').select('id, name, employee_number, department, hire_date, shift_mode, fixed_shift_start, fixed_shift_end').eq('company_id', window.currentCompanyId).eq('is_active', true).order('department').order('name'),
             callPayrollVerified('payroll_salaries_get', { company_id: window.currentCompanyId }, '薪資資料載入失敗'),
-            sb.from('attendance').select('employee_id, date, check_in_time, is_late, employees!inner(company_id)').eq('employees.company_id', window.currentCompanyId).gte('date', `${year}-01-01`).lte('date', `${year}-12-31`),
+            fetchAllPages(() => sb.from('attendance').select('id, employee_id, date, check_in_time, is_late, employees!inner(company_id)').eq('employees.company_id', window.currentCompanyId).gte('date', `${year}-01-01`).lte('date', `${year}-12-31`).order('date').order('id')),
             callVerifiedRpc('get_company_leave_requests', {
                 p_line_user_id: window.currentAdminEmployee?.line_user_id || null,
                 p_company_id: window.currentCompanyId,
                 p_from: `${year}-01-01`, p_to: `${year}-12-31`,
                 p_statuses: ['approved'], p_employee_id: null, p_limit: 1000
             }),
-            sb.from('schedules').select('employee_id, date, is_off_day, shift_types(start_time,end_time,is_overnight), employees!schedules_employee_id_fkey!inner(company_id)').eq('employees.company_id', window.currentCompanyId).gte('date', `${year}-01-01`).lte('date', `${year}-12-31`).limit(1000)
+            fetchAllPages(() => sb.from('schedules').select('id, employee_id, date, is_off_day, shift_types(start_time,end_time,is_overnight), employees!schedules_employee_id_fkey!inner(company_id)').eq('employees.company_id', window.currentCompanyId).gte('date', `${year}-01-01`).lte('date', `${year}-12-31`).order('date').order('id'))
         ]);
+        if (requestId !== bonusLoadRequestId) return;
         if (empRes.error) throw empRes.error;
         if (leaveRes.error) throw leaveRes.error;
-        const queryErrors = [];
-        if (salaryRes.error) queryErrors.push('薪資設定');
-        if (attRes.error) queryErrors.push('出勤紀錄');
-        if (schedRes.error) queryErrors.push('排班資料');
-        if (queryErrors.length > 0) {
-            showToast(`⚠️ ${queryErrors.join('、')}載入失敗，獎金計算可能不準確`, 'error');
-        }
+        if (attRes.error) throw attRes.error;
+        if (schedRes.error) throw schedRes.error;
+        if (salaryRes.error) showToast('⚠️ 薪資設定載入失敗，獎金計算可能不準確', 'error');
 
         const salaryMap = {};
         (salaryRes.data || []).forEach(s => { salaryMap[s.employee_id] = s.base_salary; });
@@ -456,6 +472,7 @@ export async function loadHybridBonusData() {
         if (matrixRefEl) matrixRefEl.style.display = 'block';
         document.getElementById('bonusEmpSelect').style.display = 'block';
     } catch (err) {
+        if (requestId !== bonusLoadRequestId) return;
         console.error('Bonus load failed:', err);
         if (loadingEl) loadingEl.style.display = 'none';
         listEl.innerHTML = '<p style="text-align:center;color:#ef4444;">載入失敗: ' + escapeHTML(friendlyError(err)) + '</p>';

@@ -12,7 +12,7 @@
 - pending／rejected／cancelled 不抵遲到；秒數捨去到分後再套 `late_threshold_minutes`，且 false 永遠不會變 true。
 - migration 172、rollback、前端與 PGlite／薪資突變測試已在本機完成；尚未套用或部署，狀態為「待授權部署」。
 - 查看頁（`attendance_public.html`）只改展開月曆的遲到標記；月遲到分鐘維持原算法（本來就會扣核准假單）。
-- 已知未處理：年終獎金頁讀全年 `attendance` 沒有分頁，REST 一次最多回 1000 筆，2026 年已有 2,550 筆，該頁遲到次數會少算；員工自己的年度統計走 RPC，不受影響。
+- ✅ 已修、待授權部署：年終獎金頁的全年 `attendance`／`schedules` 已改為穩定排序完整分頁；任一頁失敗不再用部分資料計算，年度切換的舊請求也不會覆蓋新結果。員工自己的年度統計仍走既有 RPC。
 - 已知未處理：`tests/smoke-test.js` 的 `error_logs` 清除在 RLS 下刪 0 筆仍回 204，會誤報「已清除」。
 
 ---
