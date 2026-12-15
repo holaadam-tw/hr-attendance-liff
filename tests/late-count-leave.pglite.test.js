@@ -1,13 +1,21 @@
 // migration 172：核准請假順延應到時間（純本機 PGlite，不連正式庫）。
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { PGlite } = require('@electric-sql/pglite');
 
 const root = path.join(__dirname, '..');
 const read = (...p) => fs.readFileSync(path.join(root, ...p), 'utf8').replace(/\r\n/g, '\n');
 const migration = read('migrations', '172_late_count_respects_leave.sql');
 const rollback = read('migrations', '172_late_count_respects_leave_rollback.sql');
-const liveDefs = read('LIVE_DEFS.sql');
+// rollback 內的四支函式就是上線前正式庫原文（下方以 SHA-256 鎖定），兼作測試的「修正前」基準。
+const liveDefs = rollback;
+const LIVE_SHA256 = {
+  get_my_year_end_stats: '306d2fd209b23eb107e9674908132df6dba00f3f4afc12adb5aa9283775a2fcb',
+  get_monthly_attendance: 'df66e887ecc54715b81bef0880807b3c3752618d61fe5a62191220000366f21e',
+  get_company_daily_attendance: 'c39c5f858f92b0b47c9443a442757cadb054a4c802e9a4f4d4ac75bd2567dcfb',
+  get_company_monthly_attendance: '9652f06497dde1b873941ac78b714dac924a6eace7bb8b4b68d6708662b76686',
+};
 const commonSrc = read('common.js');
 const COMPANY = '80000000-0000-4000-8000-000000000001';
 const EMPLOYEE = 'e0000000-0000-4000-8000-000000000001';
@@ -36,10 +44,10 @@ function grabFunction(source, name) {
 }
 function liveFunction(name) {
   const start = liveDefs.indexOf(`CREATE OR REPLACE FUNCTION public.${name}(`);
-  if (start < 0) throw new Error(`LIVE_DEFS 缺少 ${name}`);
+  if (start < 0) throw new Error(`rollback 缺少 ${name}`);
   const tail = liveDefs.slice(start);
   const match = tail.match(/\$function\$\s*;/);
-  if (!match) throw new Error(`LIVE_DEFS 函式未結束：${name}`);
+  if (!match) throw new Error(`rollback 函式未結束：${name}`);
   return tail.slice(0, match.index + match[0].length).trimEnd();
 }
 const frontend = new Function('settings', `
@@ -53,7 +61,7 @@ const baseNames = ['get_my_year_end_stats', 'get_monthly_attendance', 'get_compa
 (async () => {
   check('migration 不含頂層 BEGIN/COMMIT', !/^\s*(BEGIN|COMMIT)\s*;/mi.test(migration));
   check('rollback 不含頂層 BEGIN/COMMIT', !/^\s*(BEGIN|COMMIT)\s*;/mi.test(rollback));
-  baseNames.forEach(name => check(`rollback 的 ${name} 逐字取自 LIVE_DEFS`, rollback.includes(liveFunction(name))));
+  baseNames.forEach(name => check(`rollback 的 ${name} 與上線前正式庫原文雜湊一致`, crypto.createHash('sha256').update(liveFunction(name)).digest('hex') === LIVE_SHA256[name]));
 
   const db = new PGlite();
   const one = async (sql, params = []) => (await db.query(sql, params)).rows[0];
