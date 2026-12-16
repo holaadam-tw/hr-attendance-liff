@@ -19,12 +19,13 @@
 | modules/payroll.js | 薪資計算 |
 | modules/schedules.js | 班表管理 |
 
-## 請假順延後的遲到讀取口徑（172，待授權部署）
+## 請假順延後的遲到讀取口徑（172，2026-12-16 已上線：PR #49）
 
 - `attendance.is_late` 是打卡當下事實，172 不更新資料、不改 trigger 或打卡 RPC；所有排除都發生在讀取／統計層。
 - DB helper `attendance_is_late_after_leave` 僅接受原 `is_late=true`，班別來源依序為排班、固定班、公司預設；全日假直接排除，上午假到 13:00，時數假必須從班別起點連續銜接，結束落在午休內再順延到午休結束。
 - helper 為 `STABLE SECURITY DEFINER`、固定 `public, pg_temp` search path，僅 `service_role` 可直接執行；公開／管理 RPC 由 definer 內部呼叫。無法判斷班別、跨夜班或缺資料時保留原旗標。
-- 前端 `isLateAfterLeave` 與 DB 逐分鐘比對；薪資／年終只在排班資料足夠時修正，避免把未知班別誤判為準時。migration 172 尚未套用或部署。
+- 前端 `isLateAfterLeave` 與 DB 逐分鐘比對；薪資／年終只在排班資料足夠時修正，避免把未知班別誤判為準時。migration 172 已於 2026-12-16 套用。
+- 全年或可能超過 PostgREST 單頁上限的查詢必須以唯一穩定排序逐頁讀取，offset 依實收筆數推進，空頁才結束；任一頁失敗不得使用部分資料。
 
 ## 外出／返回憑證（171，2026-12-16 已上線：PR #48、line-push 第 23 版）
 

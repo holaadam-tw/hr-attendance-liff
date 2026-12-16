@@ -24,6 +24,7 @@ const SUITES = [
   { name: '時數假扣午休／兩位小數天數（170）', file: 'hourly-leave-net-lunch.pglite.test.js' },
   { name: '核准請假順延不計遲到（172，PGlite）', file: 'late-count-leave.pglite.test.js' },
   { name: '核准請假遲到薪資／年終（172）', file: 'late-count-leave-payroll.test.js' },
+  { name: '年終獎金全年分頁與競態防護', file: 'year-end-bonus-pagination.test.js' },
   { name: '同時請假警告門檻', file: 'concurrent-leave-advisory.test.js' },
   { name: '請假重疊防呆與天數觸發器', file: 'leave-overlap-guard.test.js' },
   { name: '公司假日與缺工分鐘', file: 'holidays-missing-minutes.test.js' },
