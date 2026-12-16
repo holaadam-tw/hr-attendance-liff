@@ -20,7 +20,7 @@ if (mutation === 'mobile_gps') checkin = checkin.replace('暫時抓不到定位�
 if (mutation === 'mobile_log') checkin = checkin.replace('if (isOutingPunchType()) return;', 'if (false) return;');
 if (mutation === 'kiosk_action') kiosk = kiosk.replace("callVerifiedAction('kiosk_outing'", "callVerifiedAction('kiosk_check_in'");
 if (mutation === 'overview_escape') overview = overview.replaceAll("escapeHTML(row.employee_name || '')", "(row.employee_name || '')");
-if (mutation === 'cache_version') cacheRefs = cacheRefs.replace('common.js?v=20261215-outing171', 'common.js?v=20261215-broken');
+if (mutation === 'cache_version') cacheRefs = cacheRefs.replace('common.js?v=20261216-latecount172', 'common.js?v=20261215-broken');
 
 let pass = 0;
 let fail = 0;
@@ -71,7 +71,7 @@ function verifyStaticContracts() {
       && !grab(kiosk, 'showOutingResult').includes('kiosk_lunch_default'));
   const commonVersions = [...cacheRefs.matchAll(/common\.js\?v=([^"']+)/g)].map(match => match[1]);
   check('共用快取版本全站一致', commonVersions.length > 0
-    && commonVersions.every(version => version === '20261215-outing171'));
+    && commonVersions.every(version => version === '20261216-latecount172'));
 }
 
 async function runOptionalGpsHarness() {

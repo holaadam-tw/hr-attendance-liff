@@ -1439,7 +1439,7 @@ function getLeaveAdjustedLateMinutes(checkInValue, dateString, leaves = [], shif
     if (!Number.isFinite(checkInMinutes)) return 0;
 
     const approved = (Array.isArray(leaves) ? leaves : []).filter(leave => {
-        if (leave?.status && leave.status !== 'approved') return false;
+        if (leave?.status !== 'approved') return false;
         const startDate = String(leave?.start_date || '').slice(0, 10);
         const endDate = String(leave?.end_date || leave?.start_date || '').slice(0, 10);
         return dateString >= startDate && dateString <= endDate;
@@ -1457,13 +1457,48 @@ function getLeaveAdjustedLateMinutes(checkInValue, dateString, leaves = [], shif
     hourlyRanges.forEach(range => {
         if (range.start <= coveredUntil && range.end > coveredUntil) {
             coveredUntil = range.end;
-            // 假單到午休開始（例 08:00–12:00）→ 午休結束才需到班
-            const lunch = getLunchBreakMinutes();
-            if (lunch && coveredUntil >= lunch.start && coveredUntil < lunch.end) coveredUntil = lunch.end;
         }
     });
 
+    // 與 calculate_missing_work_hours／migration 172 相同：所有連續時數假合併後，
+    // 結束落在午休內（含剛好等於午休開始）才順延到午休結束。
+    const lunch = getLunchBreakMinutes();
+    if (coveredUntil > Number(shiftStartMinutes)
+        && lunch && coveredUntil >= lunch.start && coveredUntil < lunch.end) {
+        coveredUntil = lunch.end;
+    }
+
     return Math.max(0, checkInMinutes - coveredUntil);
+}
+
+// 172：只在讀取／統計時排除「已核准假單涵蓋的遲到」。
+// 無法判斷班別或打卡時間時保留原旗標；永遠不把 false／NULL 變成 true。
+function isLateAfterLeave(attendance, leaves, shiftStartMinutes, thresholdMinutes) {
+    if (attendance?.is_late !== true) return false;
+
+    const shiftStart = Number(shiftStartMinutes);
+    const threshold = Number(thresholdMinutes);
+    const dateString = String(attendance?.date || '').slice(0, 10);
+    const checkInMinutes = getTaiwanMinutesFromTimestamp(attendance?.check_in_time);
+    if (!Number.isFinite(shiftStart) || !Number.isFinite(checkInMinutes) || !dateString) return true;
+
+    const approved = (Array.isArray(leaves) ? leaves : []).filter(leave => {
+        if (leave?.status !== 'approved') return false;
+        const startDate = String(leave?.start_date || '').slice(0, 10);
+        const endDate = String(leave?.end_date || leave?.start_date || '').slice(0, 10);
+        return startDate && dateString >= startDate && dateString <= endDate;
+    });
+    if (approved.length === 0) return true;
+
+    const adjustedMinutes = getLeaveAdjustedLateMinutes(
+        checkInMinutes, dateString, approved, shiftStart
+    );
+    // 用同一天最後一分鐘探測「假單是否真的把應到時間往後移」；不能只比較本次
+    // check-in，因為 07:55 之類早於原班別的時間在兩種基準下都會得到 0。
+    const adjustmentProbe = getLeaveAdjustedLateMinutes(24 * 60 - 1, dateString, approved, shiftStart);
+    if (adjustmentProbe >= (24 * 60 - 1 - shiftStart)) return true;
+
+    return adjustedMinutes > (Number.isFinite(threshold) ? Math.max(0, threshold) : 0);
 }
 
 window.leaveTimeToMinutes = leaveTimeToMinutes;
@@ -1475,6 +1510,7 @@ window.getLeaveOverlapMinutes = getLeaveOverlapMinutes;
 window.formatLeaveDuration = formatLeaveDuration;
 window.getLeaveHoursForAudit = getLeaveHoursForAudit;
 window.getLeaveAdjustedLateMinutes = getLeaveAdjustedLateMinutes;
+window.isLateAfterLeave = isLateAfterLeave;
 
 // ===== 117：請假重疊（同一天不可重複請假）=====
 // 純函式：兩段日期區間（yyyy-mm-dd 字串）是否有交集；end 缺省視同 start（單日）。

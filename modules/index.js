@@ -66,7 +66,7 @@ import {
     editInsBracket, saveInsBracket, deleteInsBracket, updateAllInsRates,
     switchPayTab,
     initAuditPage, loadAuditData
-} from './payroll.js?v=20261215-leavehours170';
+} from './payroll.js?v=20261216-latecount172';
 
 import {
     loadRestaurantList, openRestaurantDetail, previewStoreOrder, openKDS,
