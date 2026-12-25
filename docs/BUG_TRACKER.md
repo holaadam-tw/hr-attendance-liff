@@ -5,6 +5,23 @@
 
 ---
 
+## 🧾 2026-12-25 會計查看連結（唯讀）（173，**2026-12-25 已上線：line-push 第 24 版、PR #51**）
+
+- 狀態：2026-12-25 業主授權上線。正式庫演練（交易內 ROLLBACK，大正 12/1–12/25 日報、10–12 月月報一致）→ 套用 173（主管函式輸出雜湊前後相同）→ line-push 第 24 版 → 合併 PR #51。
+- 上線後驗證：臨時連結經 v24 實呼叫五支報表，12/24 日報 19 人、12 月月報 20 人與主管函式逐筆相同；錯誤／撤銷 token 401、白名單外與夾帶公司 400；臨時連結已撤銷並刪除。每步打卡底線＋後台檢查通過（12/25 國定假日，外出演練的假單步驟以交易內暫移假日方式驗證）。
+- 待辦：業主在後台產生正式連結給會計，觀察 1 個工作天；之後另案撤會計頁舊函式權限。
+- migration：173（原預定 168，因須排在 170／172 之後改號）建立雜湊 token、到期／撤銷管理及五支最小欄位報表函式；另附 rollback。
+- 🐞 12/25 搬到新 main 時發現：12/7 版會計日報／月報是複製當時的舊算法，缺 170（時數假扣午休）、172（請假內到班不算遲到），會計看到的遲到次數／請假天數會和主管畫面不同。
+  - 修法：主管 `get_company_daily_attendance`／`get_company_monthly_attendance` 的計算本體逐字抽成 `attendance_company_daily_core`／`attendance_company_monthly_core`（只給 service_role），主管函式驗身分後呼叫本體，會計報表也呼叫同一本體只挑安全欄位。正式庫兩支原文 12/25 唯讀比對與 172 一致。
+  - 前端：月報公司設定（午休、遲到容忍、週末）與月遲到分鐘，主管／會計兩條路線共用 `applyMonthPolicySettings`／`computeMonthLateMinutes`。
+  - 測試：`tests/accountant-report-parity.pglite.test.js` 用 172 原文驗「套 173 前後主管結果相同」「會計＝主管逐欄相同」「rollback 還原」，含 2 個反向突變。
+- Edge：`report_rpc` 僅允許五支報表，公司只能由 token 解析結果注入；每 token 每分鐘最多 60 次。
+- 前端：管理員可建立／列出／撤銷連結；`attendance_public.html?rt=...` 不要求 LINE，且只顯示報表與匯出。
+- 測試：token PGlite 19、一致性 PGlite 44、Edge 23、前端 23 項均通過，含反向測試；qa_check 0 FAIL（WARN 未增加）。
+- 正式環境：未驗證；須依 migration → Edge → 前端順序上線後，正式庫演練改用私有 `drill_with173.sql`（內嵌 173、交易內 ROLLBACK；比對大正 12 月每日日報與 10–12 月月報），再觀察一個工作天。
+
+---
+
 ## 📌 2026-12-16 已核准請假順延不計遲到（172，**2026-12-16 已上線（PR #49）**）
 
 - `attendance.is_late` 保持原始打卡事實，不改資料或 trigger；讀取／統計時由 `attendance_is_late_after_leave` 依核准全日、上午與銜接班別起點的時數假排除遲到。

@@ -224,6 +224,43 @@ export const PUNCH_SELF_RPC_NAMES = [
   'submit_makeup_punch', 'get_my_makeup_requests',
 ] as const
 
+// 173：會計查看連結只允許這五支唯讀報表。公司識別不在參數中，
+// 由 report_token_resolve 的結果注入，呼叫端無法指定或覆寫。
+export const REPORT_RPC_SPECS: Record<string, AdminRpcSpec> = {
+  report_daily_attendance: { params: { p_date: p('date', true) } },
+  report_monthly_attendance: { params: {
+    p_year: p('integer', true, { min: 2000, max: 2100 }),
+    p_month: p('integer', true, { min: 1, max: 12 }),
+  } },
+  report_weekly_schedules: { params: { p_start_date: p('date', true) } },
+  report_pending_makeups: { params: {} },
+  report_anomalies: { params: {} },
+}
+
+export const REPORT_TOKEN_RATE_LIMIT_PER_MINUTE = 60
+const reportRateWindows = new Map<string, { minute: number; count: number }>()
+
+export function resetReportRateLimitsForTests(): void {
+  reportRateWindows.clear()
+}
+
+function allowReportRequest(tokenHash: string, nowMs = Date.now()): boolean {
+  const minute = Math.floor(nowMs / 60000)
+  const current = reportRateWindows.get(tokenHash)
+  if (!current || current.minute !== minute) {
+    reportRateWindows.set(tokenHash, { minute, count: 1 })
+    if (reportRateWindows.size > 5000) {
+      for (const [key, value] of reportRateWindows) {
+        if (value.minute < minute - 1) reportRateWindows.delete(key)
+      }
+    }
+    return true
+  }
+  if (current.count >= REPORT_TOKEN_RATE_LIMIT_PER_MINUTE) return false
+  current.count += 1
+  return true
+}
+
 export function recipientKind(to: string): 'user' | 'group' | 'unknown' {
   if (/^U/.test(to)) return 'user'
   if (/^[CR]/.test(to)) return 'group'
@@ -260,6 +297,9 @@ const RPC_MIGRATION: Record<string, string> = {
   lunch_order_self_save_verified: '166',
   attendance_outing_punch_verified: '171', get_my_outings_verified: '171',
   get_company_outings_verified: '171', kiosk_outing_punch_verified: '171',
+  admin_report_token_create_verified: '173', admin_report_token_list_verified: '173',
+  admin_report_token_revoke_verified: '173', report_token_resolve: '173',
+  ...Object.fromEntries(Object.keys(REPORT_RPC_SPECS).map((fn) => [fn, '173'])),
 }
 
 async function callRpc(deps: Deps, fn: string, args: Record<string, unknown>): Promise<{ ok: boolean; data: any; missing?: string }> {
@@ -501,6 +541,8 @@ const VERIFIED_ACTIONS = [
   // 161：薪資讀寫與請假核准（公司必填；LINE 驗出的 userId 由 DB 再驗權）
   'payroll_company_get', 'payroll_salaries_get', 'salary_setting_get',
   'salary_setting_upsert', 'payroll_save', 'leave_review',
+  // 173：管理員建立／列表／撤銷會計查看連結（仍須 LIFF 驗證）
+  'report_token_create', 'report_token_list', 'report_token_revoke',
   'admin_rpc', 'self_rpc',
 ] as const
 const KIOSK_ACTIONS: readonly string[] = ['kiosk_get_company', 'kiosk_lookup', 'kiosk_check_in', 'kiosk_outing', 'kiosk_leave', 'kiosk_makeup', 'kiosk_lunch', 'kiosk_lunch_status', 'kiosk_lunch_default']
@@ -672,6 +714,33 @@ async function handleVerifiedAction(body: any, deps: Deps): Promise<Response> {
       }
     }
     return selfRpcResult(await callRpc(deps, `${fn}_verified`, rpcArgs))
+  }
+
+  if (action === 'report_token_create') {
+    if (!onlyKeys(body, ['action', 'liff_access_token', 'company_id', 'label', 'expires_days'])
+      || typeof body.label !== 'string' || body.label.trim().length < 1 || body.label.trim().length > 80
+      || !intInRange(body.expires_days, 7, 365)) return badRequest('會計查看連結資料不正確')
+    return adminRpcResult(await callRpc(deps, 'admin_report_token_create_verified', {
+      p_line_user_id: lineUserId, p_company_id: companyId,
+      p_label: body.label.trim(), p_expires_days: body.expires_days,
+    }))
+  }
+
+  if (action === 'report_token_list') {
+    if (!onlyKeys(body, ['action', 'liff_access_token', 'company_id'])) return badRequest('會計查看連結查詢格式錯誤')
+    return adminRpcResult(await callRpc(deps, 'admin_report_token_list_verified', {
+      p_line_user_id: lineUserId, p_company_id: companyId,
+    }))
+  }
+
+  if (action === 'report_token_revoke') {
+    const tokenId = uuidOrNull(body.token_id)
+    if (!onlyKeys(body, ['action', 'liff_access_token', 'company_id', 'token_id']) || !tokenId) {
+      return badRequest('會計查看連結撤銷格式錯誤')
+    }
+    return adminRpcResult(await callRpc(deps, 'admin_report_token_revoke_verified', {
+      p_line_user_id: lineUserId, p_company_id: companyId, p_token_id: tokenId,
+    }))
   }
 
   if (action === 'payroll_company_get') {
@@ -1132,6 +1201,52 @@ async function handleVerifiedAction(body: any, deps: Deps): Promise<Response> {
   return rpcResult(await callRpc(deps, 'platform_link_company_owner', { p_caller_line_user_id: lineUserId, p_company_id: companyId }))
 }
 
+async function handleReportRpc(body: any, deps: Deps): Promise<Response> {
+  if (!isObject(body) || !onlyKeys(body, ['action', 'report_token', 'fn', 'args'])
+    || body.action !== 'report_rpc' || typeof body.report_token !== 'string'
+    || body.report_token.length < 43 || body.report_token.length > 128
+    || !/^[A-Za-z0-9_-]+$/.test(body.report_token) || !isObject(body.args)) {
+    return badRequest('報表連結格式錯誤')
+  }
+  const fn = typeof body.fn === 'string' ? body.fn : ''
+  const spec = Object.prototype.hasOwnProperty.call(REPORT_RPC_SPECS, fn) ? REPORT_RPC_SPECS[fn] : undefined
+  if (!spec) return badRequest('不允許的報表 RPC')
+  if (Object.keys(body.args).some((key) => !Object.prototype.hasOwnProperty.call(spec.params, key))) {
+    return badRequest('報表 RPC 含未知參數')
+  }
+  const rpcArgs: Record<string, unknown> = {}
+  for (const [name, paramSpec] of Object.entries(spec.params)) {
+    const value = body.args[name]
+    if (!validateAdminRpcValue(value, paramSpec)) return badRequest(`報表 RPC 參數錯誤：${name}`)
+    if (value !== undefined) rpcArgs[name] = value
+  }
+
+  const tokenHash = await sha256Hex(body.report_token)
+  if (!allowReportRequest(tokenHash)) {
+    return json({ ok: false, status: 429, code: 'rate_limited', error: '讀取次數過多，請稍後再試' }, 429)
+  }
+  const resolved = await callRpc(deps, 'report_token_resolve', { p_report_token: body.report_token })
+  if (resolved.missing) {
+    return json({ ok: false, status: 503, code: 'db_not_migrated', error: '資料庫尚未套用 migration 173' }, 503)
+  }
+  const tokenRow = Array.isArray(resolved.data) ? resolved.data[0] : resolved.data
+  const companyId = uuidOrNull(tokenRow?.company_id)
+  if (!resolved.ok || !companyId) {
+    return json({ ok: false, status: 401, code: 'invalid_report_token', error: '查看連結無效、已到期或已撤銷' }, 401)
+  }
+
+  const report = await callRpc(deps, fn, { p_company_id: companyId, ...rpcArgs })
+  if (report.missing) {
+    return json({ ok: false, status: 503, code: 'db_not_migrated', error: '資料庫尚未套用 migration 173' }, 503)
+  }
+  if (!report.ok) {
+    return json({ ok: false, status: report.data == null ? 503 : 400,
+      code: report.data == null ? 'service_unavailable' : 'rpc_failed',
+      error: report.data?.message || '報表暫時無法讀取' }, report.data == null ? 503 : 400)
+  }
+  return json({ ok: true, status: 200, company_id: companyId, result: report.data ?? null }, 200)
+}
+
 // ---- 舊模式（前端帶 token）----
 async function handleLegacyTokenPush(body: any, deps: Deps): Promise<Response> {
   const log = deps.log || (() => {})
@@ -1191,6 +1306,7 @@ export async function handleLinePush(req: Request, deps: Deps): Promise<Response
   try {
     const body = await req.json()
     if (body && body.token) return await handleLegacyTokenPush(body, deps)
+    if (body && body.action === 'report_rpc') return await handleReportRpc(body, deps)
     if (body && (VERIFIED_ACTIONS as readonly string[]).includes(body.action)) return await handleVerifiedAction(body, deps)
     if (body && body.liff_access_token) return await handleVerifiedPush(body, deps)
     return json({ ok: false, status: 400, error: '缺少必要參數' }, 400)

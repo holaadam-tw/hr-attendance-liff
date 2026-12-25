@@ -106,6 +106,10 @@ const SUITES = [
   { name: '171 外出／返回資料庫與 ACL（PGlite）', file: 'attendance-outing.pglite.test.js' },
   { name: '171 外出／返回 Edge 白名單', file: 'attendance-outing-edge.test.js' },
   { name: '171 外出／返回前端與 360×640 Chromium', file: 'attendance-outing-frontend.test.js' },
+  { name: '會計查看連結（唯讀）migration 173', file: 'accountant-report-access.pglite.test.js' },
+  { name: '會計查看連結（唯讀）日報／月報與主管畫面一致（PGlite）', file: 'accountant-report-parity.pglite.test.js' },
+  { name: '會計查看連結（唯讀）Edge', file: 'accountant-report-edge.test.js' },
+  { name: '會計查看連結（唯讀）frontend', file: 'accountant-report-frontend.test.js' },
 ];
 
 const results = [];

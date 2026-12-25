@@ -34,7 +34,7 @@ export function switchSysTab(tab, btn) {
         btn.style.boxShadow = '0 1px 4px rgba(0,0,0,0.08)';
     }
     // 載入對應資料
-    if (tab === 'setting') { loadNotifyToken(); loadLinePushPolicy(); }
+    if (tab === 'setting') { loadNotifyToken(); loadLinePushPolicy(); loadReportTokens(); }
     if (tab === 'audit') loadAuditLogs();
 }
 
@@ -163,6 +163,107 @@ export async function saveLinePushPolicy() {
         showToast('✅ LINE 省額度設定已儲存');
     } catch (e) {
         showToast('❌ 儲存失敗');
+    }
+}
+
+// ===== 會計查看連結（migration 173；唯讀、明文 token 只顯示一次） =====
+function canManageReportTokens() {
+    return !!window.isPlatformAdmin || window.currentAdminEmployee?.role === 'admin';
+}
+
+function reportDateTime(value) {
+    if (!value) return '尚未使用';
+    return new Date(value).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei',
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', hour12: false
+    });
+}
+
+export async function loadReportTokens() {
+    const section = document.getElementById('reportAccessSection');
+    const list = document.getElementById('reportAccessList');
+    if (!section || !list) return;
+    if (!canManageReportTokens() || !window.currentCompanyId) {
+        section.style.display = 'none';
+        return;
+    }
+    section.style.display = 'block';
+    list.textContent = '載入中...';
+    const result = await callVerifiedAction('report_token_list', { company_id: window.currentCompanyId });
+    if (!result.ok) {
+        list.innerHTML = '<span style="color:#DC2626;">載入失敗：' + escapeHTML(result.message || '服務暫時無法使用') + '</span>';
+        return;
+    }
+    const rows = Array.isArray(result.data?.result) ? result.data.result : [];
+    if (rows.length === 0) {
+        list.innerHTML = '<div style="padding:12px;text-align:center;background:#F8FAFC;border-radius:10px;">尚未建立查看連結</div>';
+        return;
+    }
+    list.innerHTML = rows.map(row => {
+        const active = row.is_active === true;
+        const state = row.revoked_at ? '已撤銷' : (active ? '使用中' : '已到期');
+        const color = active ? '#059669' : '#94A3B8';
+        return '<div style="padding:12px 0;border-top:1px solid #E2E8F0;display:flex;justify-content:space-between;gap:10px;align-items:flex-start;">' +
+            '<div><div style="font-weight:800;color:#0F172A;">' + escapeHTML(row.label || '') +
+            ' <span style="font-size:10px;color:' + color + ';">' + state + '</span></div>' +
+            '<div style="margin-top:4px;line-height:1.65;">到期：' + escapeHTML(reportDateTime(row.expires_at)) +
+            '<br>最後使用：' + escapeHTML(reportDateTime(row.last_used_at)) + '｜使用 ' + Number(row.use_count || 0) + ' 次</div></div>' +
+            (active ? '<button class="btn btn-secondary" onclick="revokeReportToken(\'' + escapeHTML(row.id) + '\',\'' + escapeHTML(row.label || '') + '\')" style="width:auto;color:#DC2626;white-space:nowrap;">撤銷</button>' : '') +
+            '</div>';
+    }).join('');
+}
+
+export async function createReportToken() {
+    const label = document.getElementById('reportAccessLabel')?.value?.trim() || '';
+    const expiresDays = Number(document.getElementById('reportAccessDays')?.value);
+    if (!label) return showToast('❌ 請填寫連結名稱');
+    if (!Number.isInteger(expiresDays) || expiresDays < 7 || expiresDays > 365) return showToast('❌ 有效天數請填 7–365');
+    const button = document.getElementById('reportAccessCreateBtn');
+    if (button) { button.disabled = true; button.textContent = '產生中...'; }
+    try {
+        const result = await callVerifiedAction('report_token_create', {
+            company_id: window.currentCompanyId, label, expires_days: expiresDays
+        });
+        const token = result.data?.result?.report_token;
+        if (!result.ok || !token) throw new Error(result.message || '產生失敗');
+        const url = new URL('attendance_public.html', window.location.href);
+        url.search = '';
+        url.searchParams.set('rt', token);
+        const box = document.getElementById('reportAccessCreated');
+        const input = document.getElementById('reportAccessCreatedUrl');
+        if (input) input.value = url.toString();
+        if (box) box.style.display = 'block';
+        document.getElementById('reportAccessLabel').value = '';
+        showToast('✅ 查看連結已產生，請立即複製');
+        await loadReportTokens();
+    } catch (e) {
+        showToast('❌ ' + (e.message || '產生失敗'));
+    } finally {
+        if (button) { button.disabled = false; button.textContent = '＋ 產生查看連結'; }
+    }
+}
+
+export async function revokeReportToken(id, label) {
+    if (!confirm('確定撤銷「' + label + '」？撤銷後該網址會立即失效。')) return;
+    const result = await callVerifiedAction('report_token_revoke', {
+        company_id: window.currentCompanyId, token_id: id
+    });
+    if (!result.ok) return showToast('❌ 撤銷失敗：' + (result.message || ''));
+    showToast('✅ 查看連結已撤銷');
+    await loadReportTokens();
+}
+
+export async function copyReportLink() {
+    const input = document.getElementById('reportAccessCreatedUrl');
+    if (!input?.value) return;
+    try {
+        await navigator.clipboard.writeText(input.value);
+        showToast('✅ 已複製查看連結');
+    } catch (_) {
+        input.focus();
+        input.setSelectionRange(0, input.value.length);
+        document.execCommand('copy');
+        showToast('✅ 已複製查看連結');
     }
 }
 

@@ -98,6 +98,7 @@ import {
 import {
     INDUSTRY_TEMPLATES,
     loadNotifyToken, saveNotifyToken, testNotify, loadLinePushPolicy, saveLinePushPolicy,
+    loadReportTokens, createReportToken, revokeReportToken, copyReportLink,
     toggleAnnCheck, publishAnnouncement, loadAnnouncementList,
     toggleAnnouncement, deleteAnnouncement, loadClientList, filterClients,
     showClientModal, closeClientModal, editClient, getClientGPS,
@@ -110,7 +111,7 @@ import {
     closeCompanyModal, editCompany, saveCompany,
     initSalesTargetPage, stChangeWeek, saveDefaultTarget,
     switchSysTab
-} from './settings.js?v=20261128-planb162';
+} from './settings.js?v=20261225-accountant-report';
 
 // ===== 綁定 window（供 HTML onclick 使用）=====
 
@@ -368,6 +369,10 @@ window.saveNotifyToken = saveNotifyToken;
 window.testNotify = testNotify;
 window.loadLinePushPolicy = loadLinePushPolicy;
 window.saveLinePushPolicy = saveLinePushPolicy;
+window.loadReportTokens = loadReportTokens;
+window.createReportToken = createReportToken;
+window.revokeReportToken = revokeReportToken;
+window.copyReportLink = copyReportLink;
 window.toggleAnnCheck = toggleAnnCheck;
 window.publishAnnouncement = publishAnnouncement;
 window.loadAnnouncementList = loadAnnouncementList;

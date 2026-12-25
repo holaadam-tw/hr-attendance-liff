@@ -3,6 +3,7 @@
 <head>
     <link rel="icon" href="data:,">
     <meta charset="UTF-8">
+    <meta name="referrer" content="no-referrer"><!-- 會計查看連結的 rt 不隨請求外送 -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>📊 打卡總覽 - 會計查看</title>
     <!-- 本頁不呼叫 LIFF SDK（身分由 index.html 帶過來），所以不載入 sdk.js；其餘外部腳本固定版本＋SRI（本頁會暫存 LIFF access token） -->
@@ -252,7 +253,7 @@ body{font-family:'Noto Sans TC',-apple-system,sans-serif;background:var(--bg);co
             </div>
 
             <!-- Tab 切換 -->
-            <div class="entry-card">
+            <div class="entry-card" id="entryCard">
                 <div class="entry-head">
                     <div>
                         <div class="entry-title">常用入口</div>
@@ -635,6 +636,7 @@ body{font-family:'Noto Sans TC',-apple-system,sans-serif;background:var(--bg);co
 window._errLogCount = 0; window._errLogResetTs = 0;
 window.onerror = function(msg, src, line, col, err) {
   try {
+    if (new URLSearchParams(location.search).has('rt')) return;
     var _now = Date.now(); if (_now > window._errLogResetTs) { window._errLogCount = 0; window._errLogResetTs = _now + 60000; } if (++window._errLogCount > 5) return;
     fetch('https://nssuisyvlrqnqfxupklb.supabase.co/rest/v1/error_logs', {
       method: 'POST',
@@ -654,6 +656,10 @@ const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBh
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
 let companyId = null;
+let reportMode = false;
+let reportToken = '';
+let reportBootstrapDaily = null;
+let reportMonthlyAttendance = [];
 const DACHENG_COMPANY_ID = '8a669e2c-7521-43e9-9300-5c004c57e9db';
 const BENMI_COMPANY_ID = 'fb1f6b5f-dcd5-4262-a7de-e7c357662639';
 const DAILY_HIDDEN_EMPLOYEES_BY_COMPANY = {
@@ -765,7 +771,7 @@ function setLanguage(lang) {
     currentLang = lang === 'vi' ? 'vi' : 'zh';
     localStorage.setItem('attendance_public_lang', currentLang);
     applyTranslations();
-    if (currentTab === 'daily') { updateDeptFilter(); renderDailyTable(); updateDailyStats(); renderAnomalyCard(); renderLunarVegetarianReminder(getDailyDate()); }
+    if (currentTab === 'daily') { updateDeptFilter(); renderDailyTable(); updateDailyStats(); renderAnomalyCard(); if (!reportMode) renderLunarVegetarianReminder(getDailyDate()); }
     if (currentTab === 'monthly') { renderMonthlyTable(); renderLeaveCalendar(); }
     if (currentTab === 'schedule') loadScheduleData();
     if (currentTab === 'human') renderHumanManagement(getHumanDates());
@@ -925,7 +931,7 @@ function onDailyColumnDragEnd() {
 function showToast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 2500); }
 function getTaiwanDate() { return new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Taipei' }); }
 function isManagerRole(role) { return role === 'admin' || role === 'manager'; }
-function canReadAttendanceOverview() { return isManagerRole(currentUserRole) || currentUserIsKiosk; }
+function canReadAttendanceOverview() { return reportMode || isManagerRole(currentUserRole) || currentUserIsKiosk; }
 function isBenmiCompany() { return companyId === BENMI_COMPANY_ID; }
 function canShowTrafficTab() { return isBenmiCompany(); }
 function canShowHumanTab() { return isBenmiCompany(); }
@@ -973,6 +979,7 @@ function reloginAttendancePublic(message) {
     }
 }
 async function callAttendanceVerifiedAction(action, payload) {
+    if (reportMode) return { ok: false, code: 'read_only', message: '會計查看模式只能讀取報表' };
     const token = getCachedAttendanceLiffToken();
     if (!token) { reloginAttendancePublic('需要重新以 LINE 驗證身分'); return { ok: false, code: 'unauthenticated', message: '需要重新以 LINE 登入' }; }
     try {
@@ -990,6 +997,24 @@ async function callAttendanceVerifiedAction(action, payload) {
         return { ok: true, code: 'ok', data: result };
     } catch (e) {
         return { ok: false, code: 'network_error', message: '目前無法連線伺服器，請檢查網路後重試' };
+    }
+}
+
+async function callReportRpc(fn, args) {
+    if (!reportMode || !reportToken) return { data: null, error: { code: 'invalid_report_token', message: '缺少查看連結' } };
+    try {
+        const res = await fetch(SUPABASE_URL + '/functions/v1/line-push', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + SUPABASE_ANON_KEY },
+            body: JSON.stringify({ action: 'report_rpc', report_token: reportToken, fn: fn, args: args || {} })
+        });
+        const result = await res.json().catch(() => null);
+        if (!result || !res.ok || !result.ok) {
+            return { data: null, error: { code: result?.code || 'report_failed', message: result?.error || '報表暫時無法讀取' } };
+        }
+        return { data: result.result, error: null, company_id: result.company_id };
+    } catch (e) {
+        return { data: null, error: { code: 'network_error', message: '目前無法連線報表服務' } };
     }
 }
 function openRegisterEntry() { window.location.href = buildRegisterUrl(); }
@@ -1016,6 +1041,29 @@ function applyRoleAccess() {
     const tabHuman = document.getElementById('tabHuman');
     const subtitle = document.querySelector('.entry-subtitle');
     const adminEntryBlock = document.getElementById('adminEntryBlock');
+
+    if (reportMode) {
+        roleHint.onclick = null;
+        roleHint.classList.remove('clickable', 'role-manager', 'role-employee');
+        roleHint.textContent = '會計唯讀模式';
+        roleHint.title = '此連結只能讀取報表';
+        pageTitle.textContent = '📊 會計出勤報表';
+        document.getElementById('entryCard').style.display = 'none';
+        managerTools.style.display = 'flex';
+        managerTools.querySelectorAll('button').forEach(button => {
+            button.style.display = button.classList.contains('export-btn') ? '' : 'none';
+        });
+        adminEntryBlock.style.display = 'none';
+        tabDaily.style.display = '';
+        tabMonthly.style.display = '';
+        if (tabTraffic) tabTraffic.style.display = 'none';
+        if (tabHuman) tabHuman.style.display = 'none';
+        document.getElementById('lunchStatCard').style.display = 'none';
+        document.getElementById('lunarVegetarianReminder').style.display = 'none';
+        if (subtitle) subtitle.textContent = '唯讀連結：可查看今日出勤、月報、週班表、待審補卡與考勤異常。';
+        switchTab(['daily', 'monthly', 'schedule'].includes(currentTab) ? currentTab : 'daily');
+        return;
+    }
 
     roleHint.onclick = manager ? toggleViewMode : null;
     roleHint.classList.toggle('clickable', manager);
@@ -1085,13 +1133,39 @@ function showError(title, msg) {
 async function init() {
     try {
         const params = new URLSearchParams(window.location.search);
-        companyId = params.get('company');
+        reportToken = params.get('rt') || '';
+        reportMode = reportToken.length > 0;
+        companyId = reportMode ? null : params.get('company');
 
-        if (!companyId) {
+        if (!reportMode && !companyId) {
             showError('請提供公司代碼', '使用方式：在網址後加上 ?company=公司ID\n請向管理員索取連結。');
             return;
         }
         loadDailyColumnOrder();
+
+        if (reportMode) {
+            document.body.classList.add('accountant-report-mode');
+            const dateStr = getTaiwanDate();
+            document.getElementById('dailyDatePicker').value = dateStr;
+            const initial = await callReportRpc('report_daily_attendance', { p_date: dateStr });
+            if (initial.error || !initial.data || !initial.company_id) {
+                showError('查看連結無效', initial.error?.message || '連結已到期或已被撤銷，請向管理員索取新連結。');
+                return;
+            }
+            companyId = initial.company_id;
+            companyName = initial.data.company_name || '公司';
+            reportBootstrapDaily = { date: dateStr, response: initial };
+            currentUserRole = 'report';
+            document.getElementById('companyLabel').textContent = companyName;
+            document.getElementById('watermark').textContent = '會計唯讀模式 - ' + companyName;
+            document.title = '📊 會計出勤報表 - ' + companyName;
+            document.getElementById('loadingView').style.display = 'none';
+            document.getElementById('mainView').style.display = 'block';
+            setupLanguageSwitcher();
+            applyRoleAccess();
+            applyTranslations();
+            return;
+        }
 
         // 身份驗證：本頁不是 LIFF endpoint，需先經 index.html endpoint 取得 LINE profile 後再回來。
         const profile = getCachedAttendanceProfile();
@@ -1299,17 +1373,19 @@ async function loadDailyPendingMakeupRequests() {
 let anomalyData = [];
 
 function canViewAnomalies() {
-    return companyId === DACHENG_COMPANY_ID && isManagerRole(currentUserRole) && !viewingAsEmployee;
+    return reportMode || (companyId === DACHENG_COMPANY_ID && isManagerRole(currentUserRole) && !viewingAsEmployee);
 }
 
 async function loadAnomalyData() {
     const card = document.getElementById('anomalyCard');
     if (!card) return;
     if (!canViewAnomalies()) { card.style.display = 'none'; return; }
-    const res = await runOptionalDailyQuery(sb.rpc('get_attendance_anomalies', {
-        p_company_id: companyId,
-        p_line_user_id: currentLineUserId
-    }));
+    const res = reportMode
+        ? await callReportRpc('report_anomalies', {})
+        : await runOptionalDailyQuery(sb.rpc('get_attendance_anomalies', {
+            p_company_id: companyId,
+            p_line_user_id: currentLineUserId
+        }));
     if (res.error) {
         console.warn('Load anomalies warning:', res.error);
         card.style.display = 'none';
@@ -1364,7 +1440,7 @@ function renderAnomalyCard() {
             + ' · ' + esc(t('anomalyDaysOut', { n: r.days_outstanding })) + ' · ' + esc(notifyText) + '</span>'
             + anomalyActionChip(r)
             + '</div>'
-            + '<button onclick="resolveAnomaly(\'' + esc(r.id) + '\')" style="border:1px solid #FDBA74;background:#fff;color:#C2410C;font-size:12px;font-weight:700;border-radius:8px;padding:4px 10px;cursor:pointer;">' + esc(t('anomalyResolve')) + '</button>'
+            + (reportMode ? '' : '<button onclick="resolveAnomaly(\'' + esc(r.id) + '\')" style="border:1px solid #FDBA74;background:#fff;color:#C2410C;font-size:12px;font-weight:700;border-radius:8px;padding:4px 10px;cursor:pointer;">' + esc(t('anomalyResolve')) + '</button>')
             + '</div>';
     });
     if (resolved.length > 0) {
@@ -1378,6 +1454,7 @@ function renderAnomalyCard() {
 }
 
 async function resolveAnomaly(id) {
+    if (reportMode) return;
     if (!confirm(t('anomalyResolveConfirm'))) return;
     try {
         const { data, error } = await sb.rpc('resolve_attendance_anomaly', {
@@ -1403,14 +1480,30 @@ async function loadDailyData() {
     const d = new Date(dateStr + 'T00:00:00+08:00');
     document.getElementById('dailyDateLabel').textContent = t('todayPrefix') + dateStr;
     document.getElementById('dailyDayLabel').textContent = dayNames[d.getDay()];
-    renderLunarVegetarianReminder(dateStr);
+    if (!reportMode) renderLunarVegetarianReminder(dateStr);
 
     try {
-        const [dailyRes, makeupRes, leaveRes] = await Promise.all([
-            sb.rpc('get_company_daily_attendance', { p_company_id: companyId, p_date: dateStr, p_line_user_id: currentLineUserId || null }),
-            loadDailyPendingMakeupRequests(),
-            loadPublicTodayLeaveEmployees(dateStr)
-        ]);
+        let dailyRes;
+        let makeupRes;
+        let leaveRes;
+        if (reportMode) {
+            if (reportBootstrapDaily?.date === dateStr) {
+                dailyRes = reportBootstrapDaily.response;
+                reportBootstrapDaily = null;
+            } else {
+                dailyRes = await callReportRpc('report_daily_attendance', { p_date: dateStr });
+            }
+            makeupRes = await callReportRpc('report_pending_makeups', {});
+            const reportRows = dailyRes.data?.rows || [];
+            leaveRes = { data: reportRows.map(row => row.daily_leave).filter(Boolean), error: null };
+            dailyRes = { data: reportRows, error: dailyRes.error };
+        } else {
+            [dailyRes, makeupRes, leaveRes] = await Promise.all([
+                sb.rpc('get_company_daily_attendance', { p_company_id: companyId, p_date: dateStr, p_line_user_id: currentLineUserId || null }),
+                loadDailyPendingMakeupRequests(),
+                loadPublicTodayLeaveEmployees(dateStr)
+            ]);
+        }
         if (dailyRes.error) throw dailyRes.error;
         if (makeupRes.error) console.warn('Load pending makeup warning:', makeupRes.error);
         if (leaveRes.error) console.warn('Load daily leave warning:', leaveRes.error);
@@ -1422,7 +1515,7 @@ async function loadDailyData() {
         updateDeptFilter();
         renderDailyTable();
         document.getElementById('lastRefresh').textContent = t('lastUpdated') + new Date().toLocaleTimeString(currentLang === 'vi' ? 'vi-VN' : 'zh-TW', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
-        loadLunchStats(dateStr);
+        if (!reportMode) loadLunchStats(dateStr);
         loadAnomalyData();
     } catch (e) {
         console.error('Load daily error:', e);
@@ -1999,6 +2092,23 @@ function changeMonth(delta) {
 }
 
 // 載入週末工時設定 + holidays（非核心，允許失敗 fallback）
+// 月報計算用的公司設定（週末上班、午休、遲到容忍）。主管路線讀 system_settings、
+// 會計查看連結讀 report_monthly_attendance.settings，兩邊同一份 {key, value} 陣列走這裡。
+function applyMonthPolicySettings(rows) {
+    if (!Array.isArray(rows)) {
+        currentWeekendPolicy = 'fixed';
+        return;
+    }
+    const settingOf = key => rows.find(row => row && row.key === key)?.value;
+    const lunchStart = monthLeaveTimeToMinutes(settingOf('lunch_break_start'));
+    const lunchEnd = monthLeaveTimeToMinutes(settingOf('lunch_break_end'));
+    monthLunchRange = lunchStart !== null && lunchEnd !== null && lunchEnd > lunchStart ? { start: lunchStart, end: lunchEnd } : null;
+    const threshold = Number(settingOf('late_threshold_minutes'));
+    monthLateThreshold = Number.isFinite(threshold) ? Math.max(0, threshold) : 5;
+    const hasWeekendWork = rows.some(row => row && row.key.startsWith('default_weekend_') && row.value !== null && row.value !== '' && row.value !== '""');
+    currentWeekendPolicy = hasWeekendWork ? 'working' : 'fixed';
+}
+
 async function loadCompanyPolicyAndHolidays() {
     const startDate = mYear + '-' + String(mMonth + 1).padStart(2, '0') + '-01';
     const lastDay = new Date(mYear, mMonth + 1, 0).getDate();
@@ -2018,18 +2128,7 @@ async function loadCompanyPolicyAndHolidays() {
         })
     ]);
 
-    if (policyRes.status === 'fulfilled' && !policyRes.value.error && Array.isArray(policyRes.value.data)) {
-        const settingOf = key => policyRes.value.data.find(row => row && row.key === key)?.value;
-        const lunchStart = monthLeaveTimeToMinutes(settingOf('lunch_break_start'));
-        const lunchEnd = monthLeaveTimeToMinutes(settingOf('lunch_break_end'));
-        monthLunchRange = lunchStart !== null && lunchEnd !== null && lunchEnd > lunchStart ? { start: lunchStart, end: lunchEnd } : null;
-        const threshold = Number(settingOf('late_threshold_minutes'));
-        monthLateThreshold = Number.isFinite(threshold) ? Math.max(0, threshold) : 5;
-        const hasWeekendWork = policyRes.value.data.some(row => row && row.key.startsWith('default_weekend_') && row.value !== null && row.value !== '' && row.value !== '""');
-        currentWeekendPolicy = hasWeekendWork ? 'working' : 'fixed';
-    } else {
-        currentWeekendPolicy = 'fixed';
-    }
+    applyMonthPolicySettings(policyRes.status === 'fulfilled' && !policyRes.value.error ? policyRes.value.data : null);
 
     monthHolidayMap = {};
     if (holidayRes.status === 'fulfilled' && !holidayRes.value.error && Array.isArray(holidayRes.value.data)) {
@@ -2116,8 +2215,40 @@ async function loadMonthLateAttendance() {
         .limit(3000));
 }
 
+// 月遲到分鐘（扣核准假單）。主管路線與會計查看連結共用，避免兩邊算法分岔。
+function computeMonthLateMinutes(rows) {
+    const minutes = new Map();
+    (rows || []).forEach(a => {
+        if (!a.check_in_time) return;
+        const employeeLeaves = monthLeaveData.filter(l => l.employee_id === a.employee_id && l.status === 'approved');
+        const late = monthLeaveAdjustedLateMinutes(
+            taipeiMinutesOfDay(a.check_in_time), String(a.date).slice(0, 10), employeeLeaves
+        );
+        if (late > 0) minutes.set(a.employee_id, (minutes.get(a.employee_id) || 0) + late);
+    });
+    return minutes;
+}
+
 async function loadMonthlyData() {
     document.getElementById('monthLabel').textContent = mYear + '年' + (mMonth + 1) + '月';
+    if (reportMode) {
+        const reportRes = await callReportRpc('report_monthly_attendance', { p_year: mYear, p_month: mMonth + 1 });
+        if (reportRes.error || !reportRes.data) {
+            document.getElementById('monthlyTableBody').innerHTML = '<tr><td colspan="9" style="text-align:center;color:#ef4444;padding:20px;">載入失敗：' + esc(reportRes.error?.message || '') + '</td></tr>';
+            return;
+        }
+        const report = reportRes.data;
+        applyMonthPolicySettings(report.settings);
+        monthHolidayMap = {};
+        (report.holidays || []).forEach(h => { if (h?.holiday_date) monthHolidayMap[h.holiday_date] = h.holiday_name || '假日'; });
+        monthLeaveData = report.leaves || [];
+        reportMonthlyAttendance = report.attendance || [];
+        monthLateMinutes = monthlyLateApplies() ? computeMonthLateMinutes(reportMonthlyAttendance) : new Map();
+        monthlyData = report.rows || [];
+        renderLeaveCalendar();
+        renderMonthlyTable();
+        return;
+    }
     // 政策/假日/請假/遲到為非核心查詢，與主表 RPC 並行載入，失敗不擋主表
     const [, monthlyRes, leaveRes, lateRes] = await Promise.all([
         loadCompanyPolicyAndHolidays(),
@@ -2128,14 +2259,7 @@ async function loadMonthlyData() {
     if (leaveRes.error) console.warn('Load month leave warning:', leaveRes.error);
     monthLeaveData = leaveRes.data || [];
     if (lateRes.error) console.warn('Load month late warning:', lateRes.error);
-    monthLateMinutes = new Map();
-    (lateRes.data || []).forEach(a => {
-        const employeeLeaves = monthLeaveData.filter(l => l.employee_id === a.employee_id && l.status === 'approved');
-        const late = monthLeaveAdjustedLateMinutes(
-            taipeiMinutesOfDay(a.check_in_time), String(a.date).slice(0, 10), employeeLeaves
-        );
-        if (late > 0) monthLateMinutes.set(a.employee_id, (monthLateMinutes.get(a.employee_id) || 0) + late);
-    });
+    monthLateMinutes = computeMonthLateMinutes(lateRes.data);
     renderLeaveCalendar();
     try {
         if (monthlyRes.error) throw monthlyRes.error;
@@ -2345,9 +2469,15 @@ async function toggleMonthDetail(empId) {
         const startDate = mYear + '-' + String(mMonth + 1).padStart(2, '0') + '-01';
         const endDate = new Date(mYear, mMonth + 1, 0);
         const endStr = mYear + '-' + String(mMonth + 1).padStart(2, '0') + '-' + String(endDate.getDate()).padStart(2, '0');
-        const { data, error } = await sb.from('attendance')
-            .select('date, check_in_time, check_out_time, is_late, is_early_leave, total_work_hours, check_in_location')
-            .eq('employee_id', empId).gte('date', startDate).lte('date', endStr).order('date');
+        let data, error;
+        if (reportMode) {
+            data = reportMonthlyAttendance.filter(a => a.employee_id === empId && String(a.date).slice(0, 10) >= startDate && String(a.date).slice(0, 10) <= endStr);
+            error = null;
+        } else {
+            ({ data, error } = await sb.from('attendance')
+                .select('date, check_in_time, check_out_time, is_late, is_early_leave, total_work_hours, check_in_location')
+                .eq('employee_id', empId).gte('date', startDate).lte('date', endStr).order('date'));
+        }
         if (error) throw error;
         const employeeLeaves = monthLeaveData.filter(l => l.employee_id === empId && l.status === 'approved');
         const attMap = {}; (data || []).forEach(a => {
@@ -2804,11 +2934,13 @@ async function loadScheduleData() {
     document.getElementById('schedBody').innerHTML = '<tr><td colspan="8" style="text-align:center;padding:30px;color:#94A3B8;">載入中...</td></tr>';
 
     try {
-        const { data, error } = await sb.rpc('get_weekly_schedules', {
-            p_company_id: companyId,
-            p_start_date: startStr,
-            p_line_user_id: currentLineUserId || null   // 099 呼叫者身分驗證
-        });
+        const { data, error } = reportMode
+            ? await callReportRpc('report_weekly_schedules', { p_start_date: startStr })
+            : await sb.rpc('get_weekly_schedules', {
+                p_company_id: companyId,
+                p_start_date: startStr,
+                p_line_user_id: currentLineUserId || null   // 099 呼叫者身分驗證
+            });
         if (error) throw error;
         renderScheduleView(data, dates);
     } catch (e) {
