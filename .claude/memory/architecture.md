@@ -272,3 +272,15 @@ DB：<fn>_verified（SECURITY DEFINER、固定 search_path、只授 service_role
 
 - 淨分鐘＝起訖 − 與公司 `lunch_break_start/end` 重疊；時數＝分鐘÷60、天數＝分鐘÷480，各取小數兩位。DB 用 `hourly_leave_net_minutes`，前端用 `common.js` 的 `getHourlyLeaveMinutes/Days`，會計查看頁另有同口徑函式，改一處要三處一起改。
 - 計薪工時在讀取時才扣已核准時數假（`calc_payable_work_hours`、`calcCappedWorkHours`），不改打卡 trigger，核准先後不影響結果。
+
+## 會計查看連結（唯讀）（2026-12-07 實作、12/25 改為共用計算本體，migration 173）
+
+- 採方案 A：管理員經 LINE 驗證建立隨機 token；資料庫只存 SHA-256，明文只在建立後回傳一次。
+- `report_access_tokens` 啟用 RLS 且不授權 anon／authenticated；管理與解析函式只授權 service_role。
+- `line-push` 的 `report_rpc` 不驗 LIFF，但只接受 `report_token`、五支固定報表與嚴格參數；`company_id` 一律由 token 解析結果注入，呼叫端不能指定。
+- **算法單一來源**：主管日報／月報的計算本體在 `attendance_company_daily_core`／`attendance_company_monthly_core`（service_role only、不驗身分）；`get_company_*` 只做 has_company_access 後呼叫本體，`report_*` 也呼叫本體。以後改日報／月報規則**只改 *_core**，兩邊自動一致；tests/accountant-report-parity.pglite.test.js 會擋分岔。
+- 前端月報的公司設定與月遲到分鐘也共用 `applyMonthPolicySettings`／`computeMonthLateMinutes`。
+- 五支報表只回傳出勤畫面需要欄位，不回傳 GPS、照片、裝置、聯絡、身分證或薪資資料。
+- `attendance_public.html` 以 `?rt=` 進入唯讀模式；不讀 LINE 快取、不執行 Supabase 直接查詢或寫入，非 `rt` 路徑維持原流程。
+- 速率限制固定為每 token 每分鐘 60 次；失效方式為到期或管理員撤銷。
+- 上線順序固定為 migration 173 → Edge → 前端 → 建立實際連結 → 觀察一個工作天；rollback 先使 token 失效／回退前端與 Edge，再套 173 rollback（rollback 會把 get_company_* 還原為 172 原文再移除 *_core）。

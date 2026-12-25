@@ -133,7 +133,7 @@ async function importPayroll() {
   check('較晚回來的舊年度請求不覆蓋新結果', elements.bonusList.innerHTML.includes('2 次') && !elements.bonusList.innerHTML.includes('5 次'));
 
   check('快取版本更新 payroll 模組鏈（後台與 salary.html 兩個入口）', fs.readFileSync(path.join(root,'modules/index.js'),'utf8').includes("./payroll.js?v=20261216-yearend")
-    && fs.readFileSync(path.join(root,'admin.html'),'utf8').includes('modules/index.js?v=20261216-yearend')
+    && fs.readFileSync(path.join(root,'admin.html'),'utf8').match(/modules\/index\.js\?v=(\d{8})/)?.[1] >= '20261216'
     && fs.readFileSync(path.join(root,'salary.html'),'utf8').includes('modules/payroll.js?v=20261216-yearend')
     && fs.readFileSync(path.join(root,'admin.html'),'utf8').includes('common.js?v=20261216-latecount172'));
 

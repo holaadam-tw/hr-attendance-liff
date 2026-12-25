@@ -1494,6 +1494,31 @@
                     </div>
                 </div>
 
+                <!-- 會計查看連結（唯讀） -->
+                <div id="reportAccessSection" style="display:none;margin:0 0 20px;padding:18px;background:#fff;border:1px solid #E2E8F0;border-radius:16px;box-shadow:0 2px 8px rgba(0,0,0,0.04);">
+                    <h3 style="margin:0 0 6px;">📊 會計查看連結（唯讀）</h3>
+                    <p style="color:#64748B;font-size:12px;line-height:1.6;margin:0 0 14px;">連結不需登入 LINE，只能查看本公司出勤報表；可設定到期日並隨時撤銷。完整網址只在建立後顯示一次。</p>
+                    <div style="display:grid;grid-template-columns:minmax(0,1fr) 120px;gap:8px;align-items:end;">
+                        <div class="form-group" style="margin:0;">
+                            <label>連結名稱</label>
+                            <input id="reportAccessLabel" type="text" maxlength="80" placeholder="例如：王會計 2026 Q4">
+                        </div>
+                        <div class="form-group" style="margin:0;">
+                            <label>有效天數</label>
+                            <input id="reportAccessDays" type="number" min="7" max="365" value="90">
+                        </div>
+                    </div>
+                    <button id="reportAccessCreateBtn" class="btn btn-primary" onclick="createReportToken()" style="width:100%;margin-top:10px;">＋ 產生查看連結</button>
+                    <div id="reportAccessCreated" style="display:none;margin-top:12px;padding:12px;background:#ECFDF5;border:1px solid #86EFAC;border-radius:12px;">
+                        <div style="font-size:12px;font-weight:800;color:#166534;margin-bottom:6px;">請立即複製並妥善交給會計；離開後無法再次顯示完整網址。</div>
+                        <div style="display:flex;gap:6px;align-items:center;">
+                            <input id="reportAccessCreatedUrl" readonly style="flex:1;font-size:11px;">
+                            <button class="btn btn-secondary" onclick="copyReportLink()" style="width:auto;white-space:nowrap;">複製</button>
+                        </div>
+                    </div>
+                    <div id="reportAccessList" style="margin-top:14px;color:#64748B;font-size:12px;">載入中...</div>
+                </div>
+
                 </div>
 
                 <!-- === 薪資計算設定 === -->
@@ -2432,7 +2457,7 @@
 
 <script src="common.js?v=20261216-latecount172"></script>
 <script src="modules/verified-rpc.js?v=20261215-outing171"></script>
-<script type="module" src="modules/index.js?v=20261216-yearend"></script>
+<script type="module" src="modules/index.js?v=20261225-accountant-report"></script>
     <script type="module" src="admin_fixes.js?v=20260708-audit2"></script>
     <script>
     // ===== 公務機打卡 =====
