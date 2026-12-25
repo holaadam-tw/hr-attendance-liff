@@ -273,7 +273,7 @@ DB：<fn>_verified（SECURITY DEFINER、固定 search_path、只授 service_role
 - 淨分鐘＝起訖 − 與公司 `lunch_break_start/end` 重疊；時數＝分鐘÷60、天數＝分鐘÷480，各取小數兩位。DB 用 `hourly_leave_net_minutes`，前端用 `common.js` 的 `getHourlyLeaveMinutes/Days`，會計查看頁另有同口徑函式，改一處要三處一起改。
 - 計薪工時在讀取時才扣已核准時數假（`calc_payable_work_hours`、`calcCappedWorkHours`），不改打卡 trigger，核准先後不影響結果。
 
-## 會計查看連結（唯讀）（2026-12-07 實作、12/25 改為共用計算本體，migration 173）
+## 會計查看連結（唯讀）（migration 173，2026-12-25 已上線：line-push 第 24 版、PR #51）
 
 - 採方案 A：管理員經 LINE 驗證建立隨機 token；資料庫只存 SHA-256，明文只在建立後回傳一次。
 - `report_access_tokens` 啟用 RLS 且不授權 anon／authenticated；管理與解析函式只授權 service_role。
